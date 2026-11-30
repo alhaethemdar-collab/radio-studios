@@ -89,7 +89,7 @@ async function boot() {
     try { await API.tgLogin(); }
     catch (e) {
       $('#view').innerHTML = `<div class="page login"><div class="in"><img class="lg" src="img/logo_v.png">
-        <p class="center" style="line-height:1.9">تعذّر الدخول: ${esc(errText(e))}</p><button class="btn gold" data-a="retry">إعادة المحاولة</button></div></div>`;
+        <p class="center" style="line-height:1.9;white-space:pre-line">تعذّر الدخول: ${esc(errText(e))}</p><button class="btn gold" data-a="retry">إعادة المحاولة</button></div></div>`;
       return;
     }
   }
@@ -682,12 +682,12 @@ function openUsers() {
     const keep = ['alUser', 'alName', 'alRole', 'alAdmin'].map((id) => [id, el.querySelector('#' + id)?.value]);
     const sc = el.querySelector('.scroll')?.scrollTop || 0;
     const tgUsers = App.people.filter((p) => p.tg_id);
-    const waiting = allow.filter((a) => !App.people.some((p) => p.tg_username && p.tg_username.toLowerCase() === a.username));
+    const waiting = allow.filter((a) => !App.people.some((p) => (p.tg_username && p.tg_username.toLowerCase() === a.username) || `id:${p.tg_id}` === a.username));
     el.innerHTML = `<div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>المستخدمون</h1><span class="sp"></span></div>
       <div class="scroll" style="padding-top:.4rem">
       <div class="sec">${ic('add')} إضافة شخص مسموح له بالدخول</div>
       <div class="card" style="padding:.7rem .2rem .2rem">
-        <div class="fld"><label>معرّف تلغرام</label><input class="inp" id="alUser" dir="ltr" placeholder="@username"></div>
+        <div class="fld"><label>معرّف تلغرام أو رقم الحساب</label><input class="inp" id="alUser" dir="ltr" placeholder="@username  أو  8339202059"></div>
         <div class="fld"><label>الاسم (اختياري)</label><input class="inp" id="alName"></div>
         <div class="fld"><div class="row2"><div><label>الصلاحية</label><select class="inp" id="alRole">${roleOpts('presenter')}</select></div>
           <div><label>مدير النظام</label><select class="inp" id="alAdmin"><option value="0">لا</option><option value="1">نعم</option></select></div></div></div>
@@ -695,7 +695,7 @@ function openUsers() {
         <p class="muted" style="margin:.2rem .9rem .6rem">بعد الإضافة بيفتح البوت ويكبس «فتح التطبيق»، وبياخد الصلاحية تلقائياً.</p>
       </div>
       ${waiting.length ? `<div class="sec">${ic('clock')} بانتظار أول دخول (${waiting.length})</div>` + waiting.map((a) => `<div class="card li" style="border-top:1px solid var(--line)">
-        ${ic('person')}<div class="grow1"><div class="v" dir="ltr" style="text-align:right">@${esc(a.username)}</div>
+        ${ic('person')}<div class="grow1"><div class="v" dir="ltr" style="text-align:right">${a.username.startsWith('id:') ? 'رقم ' + esc(a.username.slice(3)) : '@' + esc(a.username)}</div>
         <div class="muted">${esc(a.full_name || '')} • ${ROLE[a.role]}${a.is_admin ? ' • مدير' : ''}</div></div>
         <button class="chip" data-a="alDel" data-u="${esc(a.username)}">حذف</button></div>`).join('') : ''}
       <div class="sec">${ic('users')} الحسابات (${tgUsers.length})</div>
@@ -724,8 +724,9 @@ function openUsers() {
   });
 }
 async function allowAdd() {
-  const u = $('#alUser').value.trim().replace(/^@/, '').toLowerCase();
-  if (!/^[a-z0-9_]{4,32}$/.test(u)) return toast('اكتب معرّف تلغرام صحيح (مثل @name)', null, true);
+  const raw = $('#alUser').value.trim().replace(/^@/, '').toLowerCase();
+  const u = /^\d{5,15}$/.test(raw) ? `id:${raw}` : raw;
+  if (!/^(id:\d{5,15}|[a-z0-9_]{4,32})$/.test(u)) return toast('اكتب معرّف تلغرام صحيح (مثل @name) أو رقم الحساب', null, true);
   try {
     await API.req('POST', 'tg_allowlist', { username: u, full_name: $('#alName').value.trim() || null, role: $('#alRole').value, is_admin: $('#alAdmin').value === '1', added_by: App.me.id });
     toast('تمت الإضافة ✓ — خليه يفتح البوت @Radio_sy_Bot');

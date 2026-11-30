@@ -120,7 +120,7 @@ async function doAuth(initData: string) {
     const keys = [u.username ? u.username.toLowerCase() : null, `id:${u.id}`].filter(Boolean).map((k) => `"${k}"`).join(",");
     const allow = (await srv(`tg_allowlist?select=*&username=in.(${encodeURIComponent(keys)})`))[0];
     if (!allow) {
-      throw new Error(`حسابك ${u.username ? "@" + u.username : "(بدون معرّف، رقمك " + u.id + ")"} غير مسموح له بالدخول بعد. تواصل مع إدارة البرامج والإنتاج ليضيفوك.`);
+      throw new Error(`حسابك ${u.username ? "@" + u.username : "(بدون معرّف)"} غير مسموح له بالدخول بعد.\nرقم حسابك: ${u.id}\nأرسل هذا الرقم لإدارة البرامج والإنتاج ليضيفوك.`);
     }
     const fullName = allow.full_name || name;
     let uid: string | undefined;
