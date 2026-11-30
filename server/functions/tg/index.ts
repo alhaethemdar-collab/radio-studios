@@ -219,6 +219,19 @@ async function onUpdate(up: any) {
   void text;
 }
 
+// ---------------- ربط البوت (مرة وحدة) ----------------
+async function setup() {
+  const url = `${SB}/functions/v1/tg`;
+  return {
+    webhook: await tg("setWebhook", { url, secret_token: HOOK, allowed_updates: ["message"], drop_pending_updates: true }),
+    menu: await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "فتح التطبيق", web_app: { url: APP } } }),
+    commands: await tg("setMyCommands", { commands: [{ command: "start", description: "فتح التطبيق" }] }),
+    desc: await tg("setMyDescription", { description: "حجز استديوهات إذاعة الجيش العربي السوري، توزيع المهام، السكربتات والمواد الصوتية. هنا صوت الجيش العربي السوري." }),
+    short: await tg("setMyShortDescription", { short_description: "حجز الاستديوهات — إذاعة الجيش العربي السوري" }),
+    info: await tg("getWebhookInfo", {}),
+  };
+}
+
 // ---------------- الخادم ----------------
 (globalThis as any).Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -230,21 +243,16 @@ async function onUpdate(up: any) {
     if (PUSH && req.headers.get("x-push-secret") === PUSH) {
       const body = await req.json();
       if (body.type === "notification") await onPush(body.record);
-      if (body.type === "setup") {
-        const url = `${SB}/functions/v1/tg`;
-        return json({
-          webhook: await tg("setWebhook", { url, secret_token: HOOK, allowed_updates: ["message"], drop_pending_updates: true }),
-          menu: await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "فتح التطبيق", web_app: { url: APP } } }),
-          commands: await tg("setMyCommands", { commands: [{ command: "start", description: "فتح التطبيق" }] }),
-          desc: await tg("setMyDescription", { description: "حجز استديوهات إذاعة الجيش العربي السوري، توزيع المهام، السكربتات والمواد الصوتية. هنا صوت الجيش العربي السوري." }),
-          short: await tg("setMyShortDescription", { short_description: "حجز الاستديوهات — إذاعة الجيش العربي السوري" }),
-        });
-      }
+      if (body.type === "setup") return json(await setup());
       return json({ ok: true });
     }
 
     const body = await req.json();
     switch (body.action) {
+      case "setup":
+        if (!PUSH || body.secret !== PUSH) return fail("forbidden", 403);
+        return json(await setup());
+
       case "auth":
         return json(await doAuth(String(body.initData ?? "")));
 
