@@ -62,7 +62,7 @@ const isCC = () => !!App.me && App.me.role === 'control_coordinator';
 const isCtrlAny = () => !!App.me && CTRL_ROLES.includes(App.me.role);
 const canReport = () => !!App.me && (canBook() || App.me.role === 'observer' || App.me.is_admin);
 const controls = () => App.people.filter((p) => CTRL_ROLES.includes(p.role));
-const presenters = () => App.people.filter((p) => p.role === 'presenter');
+const presenters = () => App.people.filter((p) => PRESENTER_ROLES.includes(p.role));
 
 // ---------- البداية ----------
 async function boot() {

@@ -283,7 +283,7 @@ async function setup() {
 
       case "report": {
         const { profile } = await whoFromToken(req);
-        const ok = ["control_coordinator", "coordinator", "guest_coordinator", "news_coordinator", "observer"].includes(profile.role) || profile.is_admin;
+        const ok = ["control_coordinator", "coordinator", "guest_coordinator", "news_coordinator", "presenter_coordinator", "observer"].includes(profile.role) || profile.is_admin;
         if (!ok) return fail("التقارير غير متاحة لحسابك", 403);
         const bytes = Uint8Array.from(atob(String(body.b64 ?? "")), (c) => c.charCodeAt(0));
         if (bytes.length > 20 * 1024 * 1024) return fail("الملف كبير");

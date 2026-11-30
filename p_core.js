@@ -273,7 +273,7 @@ function errText(e) {
 // ---------- النماذج ----------
 const ROLE = {
   control_coordinator: 'منسق + كونترول', coordinator: 'منسق', guest_coordinator: 'منسق ضيوف',
-  news_coordinator: 'منسق قسم الأخبار', control: 'كونترول', presenter: 'مقدم', publisher: 'ناشر', observer: 'مراقب',
+  news_coordinator: 'منسق قسم الأخبار', control: 'كونترول', presenter_coordinator: 'مقدم + منسق', presenter: 'مقدم', publisher: 'ناشر', observer: 'مراقب',
 };
 const ROLE_HINT = {
   control_coordinator: 'يحق لك الحجز، وتعديل هيئة الحجز (مستعد / غير مستعد)، ورفع السكربت والتقارير',
@@ -281,11 +281,13 @@ const ROLE_HINT = {
   guest_coordinator: 'يحق لك حجز الاستديو (قسم الضيوف) ورفع السكربت والتقارير',
   news_coordinator: 'يحق لك حجز الاستديو (قسم الأخبار) ورفع السكربت والتقارير',
   control: 'تصلك مهام الكونترول وتعطي هيئة الحجز (مستعد / غير مستعد)',
+  presenter_coordinator: 'يحق لك حجز الاستديو، وتصلك مهام التسجيل كمذيع وتعطي استعدادك',
   presenter: 'تصلك مهام التسجيل والسكربت وتعطي استعدادك',
   publisher: 'يصلك إشعار بإنجاز التسجيل وجاهزية المكساج النهائي، وتستلم المادة للنشر',
   observer: 'متابعة الجدول والتقارير فقط',
 };
-const BOOK_ROLES = ['control_coordinator', 'coordinator', 'guest_coordinator', 'news_coordinator'];
+const BOOK_ROLES = ['control_coordinator', 'coordinator', 'guest_coordinator', 'news_coordinator', 'presenter_coordinator'];
+const PRESENTER_ROLES = ['presenter', 'presenter_coordinator'];
 const CTRL_ROLES = ['control', 'control_coordinator'];
 const READY = {
   ready: { t: 'مستعد', c: 'ok', i: 'check' },
