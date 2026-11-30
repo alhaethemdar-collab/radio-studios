@@ -676,22 +676,62 @@ function renderMe() {
 
 function openUsers() {
   const el = pushPage('', 'slide');
+  let allow = [];
+  const roleOpts = (sel) => Object.entries(ROLE).map(([k, t]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${t}</option>`).join('');
   const draw = () => {
+    const keep = ['alUser', 'alName', 'alRole', 'alAdmin'].map((id) => [id, el.querySelector('#' + id)?.value]);
+    const sc = el.querySelector('.scroll')?.scrollTop || 0;
+    const tgUsers = App.people.filter((p) => p.tg_id);
+    const waiting = allow.filter((a) => !App.people.some((p) => p.tg_username && p.tg_username.toLowerCase() === a.username));
     el.innerHTML = `<div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>المستخدمون</h1><span class="sp"></span></div>
-      <div class="scroll" style="padding-top:.8rem">${App.people.map((p) => `<div class="card li" style="border-top:1px solid var(--line)">
-        ${ic('person')}<div class="grow1"><div class="v">${esc(p.full_name)}${p.is_admin ? ' <span class="muted">(مدير)</span>' : ''}</div>
-          <div class="muted" dir="ltr" style="text-align:right">${p.tg_username ? '@' + esc(p.tg_username) : p.tg_id ? 'تلغرام ' + p.tg_id : 'حساب إيميل قديم'}</div></div>
-        <select class="inp" style="width:auto;padding:.45rem" data-uid="${p.id}">${Object.entries(ROLE).map(([k, t]) =>
-          `<option value="${k}" ${p.role === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')}
-      <p class="muted center" style="margin:1rem">كل شخص بيفتح البوت ويكبس «فتح التطبيق» بينشأ حسابه بصفة «مقدم»، وبعدها بتحدد صلاحيته هون.</p></div>`;
+      <div class="scroll" style="padding-top:.4rem">
+      <div class="sec">${ic('add')} إضافة شخص مسموح له بالدخول</div>
+      <div class="card" style="padding:.7rem .2rem .2rem">
+        <div class="fld"><label>معرّف تلغرام</label><input class="inp" id="alUser" dir="ltr" placeholder="@username"></div>
+        <div class="fld"><label>الاسم (اختياري)</label><input class="inp" id="alName"></div>
+        <div class="fld"><div class="row2"><div><label>الصلاحية</label><select class="inp" id="alRole">${roleOpts('presenter')}</select></div>
+          <div><label>مدير النظام</label><select class="inp" id="alAdmin"><option value="0">لا</option><option value="1">نعم</option></select></div></div></div>
+        <button class="btn gold" data-a="alAdd">${ic('add')} إضافة للقائمة</button>
+        <p class="muted" style="margin:.2rem .9rem .6rem">بعد الإضافة بيفتح البوت ويكبس «فتح التطبيق»، وبياخد الصلاحية تلقائياً.</p>
+      </div>
+      ${waiting.length ? `<div class="sec">${ic('clock')} بانتظار أول دخول (${waiting.length})</div>` + waiting.map((a) => `<div class="card li" style="border-top:1px solid var(--line)">
+        ${ic('person')}<div class="grow1"><div class="v" dir="ltr" style="text-align:right">@${esc(a.username)}</div>
+        <div class="muted">${esc(a.full_name || '')} • ${ROLE[a.role]}${a.is_admin ? ' • مدير' : ''}</div></div>
+        <button class="chip" data-a="alDel" data-u="${esc(a.username)}">حذف</button></div>`).join('') : ''}
+      <div class="sec">${ic('users')} الحسابات (${tgUsers.length})</div>
+      ${tgUsers.map((p) => `<div class="card li" style="border-top:1px solid var(--line);flex-wrap:wrap">
+        ${ic('person')}<div class="grow1"><div class="v">${esc(p.full_name)}${p.is_admin ? ' <span class="wtag" style="background:var(--gold2)">مدير</span>' : ''}</div>
+          <div class="muted" dir="ltr" style="text-align:right">${p.tg_username ? '@' + esc(p.tg_username) : 'تلغرام ' + p.tg_id}</div></div>
+        <select class="inp" style="width:auto;padding:.45rem" data-uid="${p.id}">${roleOpts(p.role)}</select>
+        ${p.id !== App.me.id ? `<button class="chip" data-a="adToggle" data-uid="${p.id}" data-v="${p.is_admin ? 0 : 1}">${p.is_admin ? 'إلغاء المدير' : 'جعله مدير'}</button>` : ''}
+      </div>`).join('')}
+      <div style="height:1.5rem"></div></div>`;
+    keep.forEach(([id, v]) => { if (v != null) el.querySelector('#' + id).value = v; });
+    if (sc) el.querySelector('.scroll').scrollTop = sc;
   };
-  draw();
+  const load = async () => {
+    try { allow = await API.req('GET', 'tg_allowlist?select=*&order=added_at.desc'); } catch (e) { allow = []; }
+    await loadPeople().catch(() => {});
+    draw();
+  };
+  el._reload = load;
+  draw(); load();
   el.addEventListener('change', async (e) => {
     const s = e.target.closest('select[data-uid]'); if (!s) return;
-    try { await API.rpc('admin_set_role', { p_user: s.dataset.uid, p_role: s.value }); await loadPeople(); toast('تم تعديل الصلاحية'); }
+    try { await API.rpc('admin_set_role', { p_user: s.dataset.uid, p_role: s.value }); toast('تم تعديل الصلاحية'); }
     catch (err) { toast(errText(err), null, true); }
-    draw();
+    load();
   });
+}
+async function allowAdd() {
+  const u = $('#alUser').value.trim().replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{4,32}$/.test(u)) return toast('اكتب معرّف تلغرام صحيح (مثل @name)', null, true);
+  try {
+    await API.req('POST', 'tg_allowlist', { username: u, full_name: $('#alName').value.trim() || null, role: $('#alRole').value, is_admin: $('#alAdmin').value === '1', added_by: App.me.id });
+    toast('تمت الإضافة ✓ — خليه يفتح البوت @Radio_sy_Bot');
+    $('#alUser').value = ''; $('#alName').value = '';
+  } catch (e) { toast(e.code === '23505' ? 'هالمعرّف موجود بالقائمة' : errText(e), null, true); }
+  App.stack[App.stack.length - 1]?.el._reload?.();
 }
 
 
@@ -1025,6 +1065,16 @@ const ACTIONS = {
   theme: (d) => { S.theme = d.v; save(); applyTheme(); renderMe(); },
   nPerm: () => N && N.notifPerm(),
   users: () => openUsers(),
+  alAdd: () => allowAdd(),
+  alDel: async (d) => {
+    if (!(await dialog({ title: 'حذف من القائمة', text: `حذف @${d.u}؟ ما رح يقدر يدخل.`, ok: 'حذف' }))) return;
+    try { await API.req('DELETE', `tg_allowlist?username=eq.${encodeURIComponent(d.u)}`); } catch (e) { toast(errText(e), null, true); }
+    App.stack[App.stack.length - 1]?.el._reload?.();
+  },
+  adToggle: async (d) => {
+    try { await API.rpc('admin_set_admin', { p_user: d.uid, p_admin: d.v === '1' }); toast('تم'); } catch (e) { toast(errText(e), null, true); }
+    App.stack[App.stack.length - 1]?.el._reload?.();
+  },
   fFilePick: () => $('#fFile', F.el).click(),
   fFileClear: () => { fRead(); F.file = null; renderForm(); },
   scPick: () => $('#scFile').click(),

@@ -116,9 +116,16 @@ async function doAuth(initData: string) {
   const name = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || `tg${u.id}`;
   let prof = (await srv(`profiles?select=id&tg_id=eq.${u.id}`))[0];
   if (!prof) {
+    // أول دخول: لازم يكون بقائمة المسموح لهم (بالمعرّف أو بالرقم)
+    const keys = [u.username ? u.username.toLowerCase() : null, `id:${u.id}`].filter(Boolean).map((k) => `"${k}"`).join(",");
+    const allow = (await srv(`tg_allowlist?select=*&username=in.(${encodeURIComponent(keys)})`))[0];
+    if (!allow) {
+      throw new Error(`حسابك ${u.username ? "@" + u.username : "(بدون معرّف، رقمك " + u.id + ")"} غير مسموح له بالدخول بعد. تواصل مع إدارة البرامج والإنتاج ليضيفوك.`);
+    }
+    const fullName = allow.full_name || name;
     let uid: string | undefined;
     const r = await fetch(`${SB}/auth/v1/admin/users`, {
-      method: "POST", headers: srvH, body: JSON.stringify({ email, email_confirm: true, user_metadata: { full_name: name } }),
+      method: "POST", headers: srvH, body: JSON.stringify({ email, email_confirm: true, user_metadata: { full_name: fullName } }),
     });
     const j = await r.json();
     if (r.ok) uid = j.id;
@@ -133,11 +140,10 @@ async function doAuth(initData: string) {
     }
     if (!uid) throw new Error("تعذّر إنشاء الحساب");
     // الملف بينشأ بالـ trigger؛ منتأكد ومنربطه
-    await srv(`profiles?id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ tg_id: u.id, tg_username: u.username ?? null }) });
+    const fields = { tg_id: u.id, tg_username: u.username ?? null, full_name: fullName, role: allow.role, is_admin: !!allow.is_admin };
+    await srv(`profiles?id=eq.${uid}`, { method: "PATCH", body: JSON.stringify(fields) });
     const chk = await srv(`profiles?select=id&id=eq.${uid}`);
-    if (!chk.length) {
-      await srv("profiles", { method: "POST", body: JSON.stringify({ id: uid, full_name: name, tg_id: u.id, tg_username: u.username ?? null }) });
-    }
+    if (!chk.length) await srv("profiles", { method: "POST", body: JSON.stringify({ id: uid, ...fields }) });
     prof = { id: uid };
   } else {
     await srv(`profiles?id=eq.${prof.id}`, { method: "PATCH", body: JSON.stringify({ tg_username: u.username ?? null }) });
