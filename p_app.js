@@ -63,6 +63,8 @@ const isCtrlAny = () => !!App.me && CTRL_ROLES.includes(App.me.role);
 const canReport = () => !!App.me && (canBook() || App.me.role === 'observer' || App.me.is_admin);
 const controls = () => App.people.filter((p) => CTRL_ROLES.includes(p.role));
 const presenters = () => App.people.filter((p) => PRESENTER_ROLES.includes(p.role));
+const bookers = () => App.people.filter((p) => BOOK_ROLES.includes(p.role));
+const canRequest = () => !!App.me && (App.me.is_admin || canBook());
 
 // ---------- البداية ----------
 async function boot() {
@@ -95,6 +97,8 @@ async function boot() {
   }
   const bq = new URLSearchParams(location.search).get('b');
   if (bq && /^[0-9a-f-]{36}$/i.test(bq)) App.pendingOpen = bq;
+  const rq = new URLSearchParams(location.search).get('r');
+  if (rq && /^[0-9a-f-]{36}$/i.test(rq)) App.pendingReq = rq;
   await start();
 }
 
@@ -127,6 +131,7 @@ async function start() {
   App.timer = setInterval(() => { if (!document.hidden) tick(); }, CFG.POLL_SEC * 1000);
   if (N && !S.askedNotif) { S.askedNotif = 1; save(); N.notifPerm(); }
   if (App.pendingOpen) { const id = App.pendingOpen; App.pendingOpen = null; openBooking(id); }
+  else if (App.pendingReq) { const id = App.pendingReq; App.pendingReq = null; openRequest(id); }
 }
 
 async function loadPeople() {
@@ -406,14 +411,15 @@ function cellTap(di, h) {
 
 // ---------- نموذج الحجز ----------
 let F = null;
-function openForm(start, studio) {
+function openForm(start, studio, req) {
   const st = start < new Date() ? new Date(Math.ceil(Date.now() / 900000) * 900000) : start;
   F = {
     studio, date: `${st.getFullYear()}-${two(st.getMonth() + 1)}-${two(st.getDate())}`,
     fh: st.getHours(), fm: st.getMinutes() - (st.getMinutes() % 15), th: (st.getHours() + 1) % 24, tm: st.getMinutes() - (st.getMinutes() % 15),
     control: isCC() ? App.me.id : '', pres: new Set(), entity: '', title: '', notes: '', busy: false,
-    episode: '', guest: '', phone: '', file: null,
+    episode: '', guest: '', phone: '', file: null, req: req || null,
   };
+  if (req) Object.assign(F, { entity: req.entity || '', title: req.title || '', episode: req.episode || '', guest: req.guestName || '', phone: req.guestPhone || '', notes: req.notes || '' });
   F.el = pushPage('', 'slide', () => { F = null; });
   renderForm();
 }
@@ -434,8 +440,9 @@ function renderForm() {
   const mOpts = (sel) => [0, 15, 30, 45].map((i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${two(i)}</option>`).join('');
   const pr = presenters();
   F.el.innerHTML = `
-    <div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>حجز استديو</h1><span class="sp"></span></div>
+    <div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>${F.req ? 'تحديد موعد الطلب' : 'حجز استديو'}</h1><span class="sp"></span></div>
     <div class="scroll">
+      ${F.req ? `<div class="reqban">${ic('assign')}<div><b>طلب #${F.req.code} من ${esc(F.req.creator)}</b><div class="muted">حدّد الاستديو والموعد والكونترول والمذيعين${F.req.scriptName ? ' — السكربت مرفق وبيوصلهم تلقائياً' : ''}</div></div></div>` : ''}
       <div class="sec">${ic('cal')} الاستديو والموعد</div>
       <div class="seg" style="margin-top:0">${[[1, 'الاستديو الأول'], [2, 'الاستديو الثاني']].map(([v, t]) =>
         `<button class="${F.studio === v ? 'on' : ''}" data-a="fStudio" data-v="${v}">${t}</button>`).join('')}</div>
@@ -448,12 +455,12 @@ function renderForm() {
       <div class="dur ${mins > 0 ? '' : 'err'}">${mins > 0 ? `المدة: ${Math.floor(mins / 60)} ساعة${mins % 60 ? ` و ${mins % 60} دقيقة` : ''}` : 'وقت النهاية يجب أن يكون بعد البداية'}</div>
 
       <div class="sec">${ic('edit')} بيانات الحجز</div>
-      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="fEnt" value="${esc(F.entity)}" placeholder="مثال: إدارة البرامج والإنتاج"></div>
-      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="fTitle" value="${esc(F.title)}" placeholder="مثال: أمجاد"></div>
-      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="fEpi" value="${esc(F.episode)}"></div>
+      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="fEnt" ${F.req ? 'disabled' : ''} value="${esc(F.entity)}" placeholder="مثال: إدارة البرامج والإنتاج"></div>
+      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="fTitle" ${F.req ? 'disabled' : ''} value="${esc(F.title)}" placeholder="مثال: أمجاد"></div>
+      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="fEpi" ${F.req ? 'disabled' : ''} value="${esc(F.episode)}"></div>
       <div class="fld"><div class="row2">
-        <div><label>اسم الضيف</label><input class="inp" id="fGuest" value="${esc(F.guest)}" placeholder="لا يحتاج"></div>
-        <div><label>رقم تواصل الضيف</label><input class="inp" id="fPhone" type="tel" dir="ltr" value="${esc(F.phone)}"></div>
+        <div><label>اسم الضيف</label><input class="inp" id="fGuest" ${F.req ? 'disabled' : ''} value="${esc(F.guest)}" placeholder="لا يحتاج"></div>
+        <div><label>رقم تواصل الضيف</label><input class="inp" id="fPhone" ${F.req ? 'disabled' : ''} type="tel" dir="ltr" value="${esc(F.phone)}"></div>
       </div></div>
 
       <div class="sec">${ic('radio')} الكنترول</div>
@@ -464,8 +471,8 @@ function renderForm() {
       <div class="chips">${pr.length ? pr.map((p) => `<button class="chip ${F.pres.has(p.id) ? 'on' : ''}" data-a="fPres" data-id="${p.id}">${F.pres.has(p.id) ? '✓ ' : ''}${esc(p.full_name)}</button>`).join('')
         : '<span class="muted">لا يوجد مقدمون مسجّلون بعد</span>'}</div>
 
-      <div class="sec">${ic('doc')} سكربت الحلقة (Word)</div>
-      <p class="muted" style="margin:0 .9rem .4rem">بعد تأكيد الحجز بتقدر تبعت السكربت للبوت مباشرة، أو لاحقاً من تفاصيل الحجز.</p>
+      ${F.req ? '' : `<div class="sec">${ic('doc')} سكربت الحلقة (Word)</div>
+      <p class="muted" style="margin:0 .9rem .4rem">بعد تأكيد الحجز بتقدر تبعت السكربت للبوت مباشرة، أو لاحقاً من تفاصيل الحجز.</p>`}
 
       <div class="sec">${ic('edit')} ملاحظات</div>
       <div class="fld"><textarea class="inp" id="fNotes" placeholder="تفاصيل للكنترول والمذيعين (اختياري)">${esc(F.notes)}</textarea></div>
@@ -492,6 +499,7 @@ async function fSave() {
   if (s.getTime() < Date.now() - 5 * 60000) return toast('لا يمكن الحجز في وقت مضى', null, true);
   if (!F.pres.size && !(await dialog({ title: 'بدون مذيع؟', text: 'لم تحدد أي مذيع لهذا الحجز. متابعة؟', ok: 'متابعة' }))) return;
   F.busy = true; renderForm();
+  if (F.req) return fSaveReq(s, e);
   try {
     const id = await API.rpc('create_booking', {
       p_studio: F.studio, p_start: s.toISOString(), p_end: e.toISOString(),
@@ -512,6 +520,155 @@ async function fSave() {
   }
 }
 
+async function fSaveReq(s, e) {
+  const req = F.req;
+  try {
+    const id = await API.rpc('schedule_request', {
+      p_request: req.id, p_studio: F.studio, p_start: s.toISOString(), p_end: e.toISOString(),
+      p_control: F.control || null, p_presenters: [...F.pres], p_notes: F.notes.trim() || null,
+    });
+    toast('تم تحديد الموعد وإرسال الإشعارات ✓');
+    popPage(); refreshViews(); if (App.tab === 'tasks') loadTasks(true);
+    if (!req.scriptName) {
+      if (await dialog({ title: 'تم الحجز ✓', text: 'الطلب ما فيه سكربت. بدك تبعت السكربت للبوت هلق؟', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendViaBot(id, 'script');
+    } else openBooking(id);
+  } catch (err) {
+    if (F) { F.busy = false; renderForm(); }
+    toast(errText(err), null, true);
+  }
+}
+
+// ---------- طلب حجز بدون موعد ----------
+let RQ = null;
+function openReqForm() {
+  RQ = { assignee: '', entity: '', title: '', episode: '', guest: '', phone: '', notes: '', busy: false };
+  RQ.el = pushPage('', 'slide', () => { RQ = null; });
+  renderReqForm();
+}
+function renderReqForm() {
+  if (!RQ) return;
+  const list = bookers().filter((p) => p.id !== App.me.id);
+  RQ.el.innerHTML = `
+    <div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>طلب حجز بدون موعد</h1><span class="sp"></span></div>
+    <div class="scroll">
+      <p class="muted" style="margin:.8rem .9rem .2rem;line-height:1.8">سجّل بيانات الحلقة وابعت السكربت، والمنسق اللي بتختاره بيوصله إشعار وبيحدد الاستديو والموعد والمذيع والكونترول.</p>
+      <div class="sec">${ic('person')} المنسق المكلّف *</div>
+      <div class="fld"><select class="inp" id="rqA"><option value="">— اختر المنسق —</option>
+        ${list.map((p) => `<option value="${p.id}" ${RQ.assignee === p.id ? 'selected' : ''}>${esc(p.full_name)} — ${esc(ROLE[p.role] || p.role)}</option>`).join('')}</select></div>
+      <div class="sec">${ic('edit')} بيانات الحلقة</div>
+      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="rqEnt" value="${esc(RQ.entity)}" placeholder="مثال: إدارة البرامج والإنتاج"></div>
+      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="rqTitle" value="${esc(RQ.title)}"></div>
+      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="rqEpi" value="${esc(RQ.episode)}"></div>
+      <div class="fld"><div class="row2">
+        <div><label>اسم الضيف</label><input class="inp" id="rqGuest" value="${esc(RQ.guest)}" placeholder="لا يحتاج"></div>
+        <div><label>رقم تواصل الضيف</label><input class="inp" id="rqPhone" type="tel" dir="ltr" value="${esc(RQ.phone)}"></div>
+      </div></div>
+      <div class="sec">${ic('edit')} ملاحظات للمنسق</div>
+      <div class="fld"><textarea class="inp" id="rqNotes" placeholder="مثلاً: يفضّل قبل الخميس، المذيع المقترح...">${esc(RQ.notes)}</textarea></div>
+      <button class="btn gold" data-a="rqSave" ${RQ.busy ? 'disabled' : ''}>${ic('check')} ${RQ.busy ? 'جارٍ الإرسال...' : 'إرسال الطلب للمنسق'}</button>
+      <div style="height:2rem"></div>
+    </div>`;
+}
+function rqRead() {
+  if (!RQ || !$('#rqEnt', RQ.el)) return;
+  RQ.assignee = $('#rqA', RQ.el).value; RQ.entity = $('#rqEnt', RQ.el).value; RQ.title = $('#rqTitle', RQ.el).value;
+  RQ.episode = $('#rqEpi', RQ.el).value; RQ.guest = $('#rqGuest', RQ.el).value; RQ.phone = $('#rqPhone', RQ.el).value; RQ.notes = $('#rqNotes', RQ.el).value;
+}
+async function rqSave() {
+  rqRead();
+  if (!RQ.assignee) return toast('اختر المنسق المكلّف بالحجز', null, true);
+  if (!RQ.entity.trim()) return toast('حدد الجهة المستفيدة', null, true);
+  RQ.busy = true; renderReqForm();
+  try {
+    const id = await API.rpc('create_request', {
+      p_assignee: RQ.assignee, p_entity: RQ.entity.trim(), p_title: RQ.title.trim() || null, p_episode: RQ.episode.trim() || null,
+      p_guest_name: RQ.guest.trim() || null, p_guest_phone: RQ.phone.trim() || null, p_notes: RQ.notes.trim() || null,
+    });
+    const who = App.people.find((p) => p.id === RQ.assignee)?.full_name || 'المنسق';
+    popPage(); loadTasks(true);
+    if (await dialog({ title: 'وصل الطلب لـ ' + who + ' ✓', text: 'بدك تبعت سكربت الحلقة (Word) للبوت هلق؟ بيوصل للمنسق مع الطلب.', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendReqViaBot(id);
+  } catch (err) {
+    if (RQ) { RQ.busy = false; renderReqForm(); }
+    toast(errText(err), null, true);
+  }
+}
+async function sendReqViaBot(id) {
+  try {
+    await API.fn('pending', { request: id });
+    toast('ابعت ملف الوورد بمحادثة البوت الآن');
+    setTimeout(() => TGA?.close?.(), 900);
+  } catch (e) { toast(errText(e), null, true); }
+}
+function reqCard(r, mine) {
+  const st = r.status === 'open' ? (mine ? `بانتظار ${esc(r.assignee)}` : 'بانتظار تحديد الموعد') : r.status === 'scheduled' ? 'تم تحديد الموعد ✔' : 'ملغى';
+  return `<div class="card tk ${r.status === 'open' && !mine ? 'hl' : ''}" data-a="openReq" data-id="${r.id}">
+    <div class="dt req"><b dir="ltr">#${r.code}</b><span>طلب</span></div>
+    <div style="flex:1;min-width:0"><div class="e">${esc(r.title || r.entity)}${r.episode ? ' — ' + esc(r.episode) : ''}</div>
+      <div class="muted">${mine ? 'إلى ' + esc(r.assignee) : 'من ' + esc(r.creator)} • ${D.ago(r.at)}</div>
+      <div style="font-size:.78rem;margin-top:.2rem"><b style="color:var(--gold2)">${st}</b>${r.scriptName ? ' • <span class="wtag">سكربت</span>' : ''}</div></div>
+    ${ic('next')}</div>`;
+}
+function openRequest(id) {
+  if (!App.ready) { App.pendingReq = id; return; }
+  closeSheet();
+  App.sheetId = 'r:' + id;
+  const bg = document.createElement('div'); bg.className = 'sheet-bg'; bg.id = 'sheetBg'; bg.dataset.a = 'closeSheet';
+  const sh = document.createElement('div'); sh.className = 'sheet'; sh.id = 'sheet';
+  sh.innerHTML = '<div class="handle"></div><div class="spin"></div>';
+  document.body.append(bg, sh);
+  loadReqSheet(id);
+}
+async function loadReqSheet(id) {
+  let r;
+  try { r = await API.request(id); } catch (e) { toast(errText(e), null, true); return; }
+  if (App.sheetId !== 'r:' + id) return;
+  const sh = $('#sheet'); if (!sh) return;
+  if (!r) { sh.innerHTML = `<div class="handle"></div><div class="empty">${ic('cancel')}الطلب غير موجود</div>`; return; }
+  App.sheetR = r;
+  const me = App.me.id, adm = App.me.is_admin, open = r.status === 'open';
+  const isA = r.assignedTo === me, isC = r.createdBy === me;
+  const st = open ? 'بانتظار تحديد الموعد' : r.status === 'scheduled' ? 'تم تحديد الموعد' : 'ملغى';
+  sh.innerHTML = `<div class="handle"></div>
+    <div class="dh"><div class="st">${ic('assign')} طلب حجز <span dir="ltr" style="opacity:.8">#${r.code}</span><span class="pill ${open ? 'wait' : r.status === 'scheduled' ? 'ok' : 'bad'}">${st}</span></div>
+      <div class="ent">${esc(r.title || r.entity)}</div>
+      <div style="opacity:.85">${r.title ? esc(r.entity) : ''}${r.episode ? (r.title ? ' • ' : '') + esc(r.episode) : ''}</div>
+      <div class="tm" style="font-size:1rem">الموعد: ${open ? 'لم يُحدد بعد' : r.status === 'scheduled' ? 'محدد ✔' : '—'}</div></div>
+    <div class="card">
+      <div class="li">${ic('person')}<div class="grow1"><div class="k">صاحب الطلب</div><div class="v">${esc(r.creator)}</div><div class="muted">${D.dmy(r.at)} ${D.hm(r.at)}</div></div></div>
+      <div class="li">${ic('assign')}<div class="grow1"><div class="k">المنسق المكلّف</div><div class="v">${esc(r.assignee)}</div></div>
+        ${open && (isC || adm) ? `<button class="chip" data-a="rqReassign">تغيير</button>` : ''}</div>
+      <div class="li">${ic('users')}<div class="grow1"><div class="k">الضيف</div><div class="v">${esc(r.guestName || 'لا يحتاج')}</div></div>
+        ${r.guestPhone ? `<a class="chip" href="tel:${esc(r.guestPhone.replace(/[^0-9+]/g, ''))}" dir="ltr">${ic('phone')} ${esc(r.guestPhone)}</a>` : ''}</div>
+      ${r.notes ? `<div class="li">${ic('edit')}<div class="grow1"><div class="k">ملاحظات</div><div>${esc(r.notes)}</div></div></div>` : ''}
+    </div>
+    <div class="sec">${ic('doc')} سكربت الحلقة</div>
+    <div class="card">${r.scriptName ? `<div class="li">${ic('doc')}<div class="grow1"><div class="v" style="word-break:break-all">${esc(docName(r.scriptName))} <span class="wtag">Word</span></div>
+        <div class="muted">${r.scriptAt ? 'وصل ' + D.ago(r.scriptAt) : ''}</div></div></div>
+      <button class="btn" style="width:calc(100% - 1.2rem);margin:.2rem .6rem .6rem" data-a="rqSend">${ic('download')} إرسال السكربت لمحادثتي</button>`
+      : `<div class="li">${ic('doc')}<div class="grow1 muted">لم يُرسل السكربت بعد</div></div>`}
+      ${open && (isA || isC || adm) ? `<button class="btn gold" style="width:calc(100% - 1.2rem);margin:0 .6rem .7rem" data-a="rqBot">${ic('upload')} ${r.scriptName ? 'استبدال السكربت عبر البوت' : 'إرسال السكربت عبر البوت'}</button>` : ''}
+    </div>
+    ${open && (isA || adm) ? `<button class="btn gold" style="margin-top:.6rem" data-a="rqSchedule">${ic('cal')} تحديد الموعد والمذيع والكونترول</button>` : ''}
+    ${r.status === 'scheduled' && r.bookingId ? `<button class="btn" style="margin-top:.6rem" data-a="open" data-id="${r.bookingId}">${ic('next')} فتح الحجز</button>` : ''}
+    ${open && (isC || adm) ? `<button class="btn txt" data-a="rqCancel">${ic('cancel')} إلغاء الطلب</button>` : ''}`;
+}
+function rqSchedule() {
+  const r = App.sheetR; if (!r) return;
+  closeSheet();
+  const n = new Date();
+  const h = Math.min(Math.max(n.getHours() + 1, CFG.START_H), CFG.END_H - 1);
+  const start = n.getHours() + 1 >= CFG.END_H ? new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 10) : new Date(n.getFullYear(), n.getMonth(), n.getDate(), h);
+  openForm(start, 1, r);
+}
+async function rqReassign() {
+  const r = App.sheetR; if (!r) return;
+  const list = bookers().filter((p) => p.id !== r.assignedTo);
+  const sh = $('#sheet'); if (!sh) return;
+  sh.innerHTML = `<div class="handle"></div><div class="sec">${ic('assign')} اختر المنسق الجديد</div>
+    <div class="card">${list.map((p) => `<div class="li" data-a="rqPick" data-id="${p.id}" style="cursor:pointer">${ic('person')}<div class="grow1"><div class="v">${esc(p.full_name)}</div><div class="muted">${esc(ROLE[p.role] || p.role)}</div></div>${ic('next')}</div>`).join('')}</div>
+    <button class="btn txt" data-a="openReq" data-id="${r.id}">رجوع</button>`;
+}
+
 // ---------- تفاصيل الحجز ----------
 function openBooking(id) {
   if (!App.ready) { App.pendingOpen = id; return; }
@@ -524,7 +681,7 @@ function openBooking(id) {
   loadSheet(id);
 }
 function closeSheet() {
-  App.sheetId = null; App.sheetB = null;
+  App.sheetId = null; App.sheetB = null; App.sheetR = null;
   $('#sheet')?.remove(); $('#sheetBg')?.remove();
 }
 
@@ -587,9 +744,15 @@ function renderTasks() {
   if (App.me.role === 'publisher') return renderPublish(el);
   const all = App.tasks;
   const now = new Date(), t0 = D.only(now);
+  const rs = App.reqs || [], me = App.me.id;
+  const toMe = rs.filter((r) => r.status === 'open' && r.assignedTo === me);
+  const mine = rs.filter((r) => r.createdBy === me && (r.status === 'open' || Date.now() - r.at < 7 * 864e5));
+  const reqHtml = (canRequest() ? `<button class="btn gold" style="margin-top:.8rem" data-a="rqNew">${ic('add')} طلب حجز بدون موعد</button>` : '')
+    + (toMe.length ? `<div class="sec">${ic('assign')} طلبات بانتظارك لتحديد الموعد (${toMe.length})</div>` + toMe.map((r) => reqCard(r, false)).join('') : '')
+    + (mine.length ? `<div class="sec">${ic('edit')} طلباتي</div>` + mine.map((r) => reqCard(r, true)).join('') : '');
   let body;
   if (!all) body = '<div class="spin"></div>';
-  else if (!all.length) body = `<div class="empty">${ic('task')}لا توجد مهام مسندة إليك حالياً</div>`;
+  else if (!all.length) body = toMe.length || mine.length ? '' : `<div class="empty">${ic('task')}لا توجد مهام مسندة إليك حالياً</div>`;
   else {
     const groups = [
       ['اليوم', 'alarm', all.filter((b) => b.live && D.same(b.start, now)), true],
@@ -600,7 +763,7 @@ function renderTasks() {
     body = groups.filter((g) => g[2].length).map(([t, i, list, hl]) =>
       `<div class="sec">${ic(i)} ${t}</div>` + list.map((b) => taskCard(b, hl)).join('')).join('');
   }
-  el.innerHTML = `<div class="bar"><span class="sp"></span><h1>مهامي</h1><span class="sp"></span></div><div class="scroll">${body}<div style="height:1rem"></div></div>`;
+  el.innerHTML = `<div class="bar"><span class="sp"></span><h1>مهامي</h1><span class="sp"></span></div><div class="scroll">${reqHtml}${body}<div style="height:1rem"></div></div>`;
 }
 function taskCard(b, hl) {
   const me = App.me.id;
@@ -621,6 +784,7 @@ async function loadTasks(quiet) {
     const pub = App.me.role === 'publisher';
     const list = await API.bookings(new Date(n.getFullYear(), n.getMonth(), n.getDate() - (pub ? 45 : 7)), new Date(n.getFullYear(), n.getMonth(), n.getDate() + (pub ? 1 : 60)));
     App.tasks = App.me.role === 'publisher' ? list : list.filter((b) => b.involves(App.me.id));
+    if (canRequest() || App.me.role !== 'publisher') App.reqs = await API.requests().catch(() => App.reqs || []);
   } catch (e) { if (!quiet) toast(errText(e), null, true); if (!App.tasks) App.tasks = []; }
   if (App.tab === 'tasks') renderTasks();
 }
@@ -1056,6 +1220,7 @@ const ACTIONS = {
     const n = App.notifs.find((x) => x.id === d.id);
     if (n && !n.read) { n.read = true; renderNav(); renderNotifs(); API.markRead(n.id).catch(() => {}); }
     if (n?.bookingId) openBooking(n.bookingId);
+    else if (n?.requestId) openRequest(n.requestId);
   },
   readAll: () => { App.notifs.forEach((n) => { n.read = true; }); renderNav(); renderNotifs(); API.markAllRead().catch(() => {}); },
   editName: async () => {
@@ -1093,6 +1258,26 @@ const ACTIONS = {
   auOpen: () => audioGet('open'),
   auSave: () => audioGet('save'),
   editSave: (d, el) => editSave(d.id, el),
+  rqNew: () => openReqForm(),
+  rqSave: () => rqSave(),
+  openReq: (d) => openRequest(d.id),
+  rqSchedule: () => rqSchedule(),
+  rqBot: () => App.sheetR && sendReqViaBot(App.sheetR.id),
+  rqSend: async (d, el) => {
+    const r = App.sheetR; if (!r) return; el.disabled = true;
+    try { await API.fn('send_file', { request: r.id }); toast('وصلك الملف بمحادثة البوت ✓'); } catch (e) { toast(errText(e), null, true); }
+    el.disabled = false;
+  },
+  rqCancel: async () => {
+    const r = App.sheetR; if (!r) return;
+    if (!(await dialog({ title: 'إلغاء الطلب', text: 'بدك تلغي طلب الحجز؟ بيوصل إشعار للمنسق المكلّف.', ok: 'إلغاء الطلب', cancel: 'تراجع' }))) return;
+    try { await API.rpc('cancel_request', { p_request: r.id }); toast('تم إلغاء الطلب'); closeSheet(); loadTasks(true); } catch (e) { toast(errText(e), null, true); }
+  },
+  rqReassign: () => rqReassign(),
+  rqPick: async (d) => {
+    const r = App.sheetR; if (!r) return;
+    try { await API.rpc('reassign_request', { p_request: r.id, p_assignee: d.id }); toast('تم تحويل الطلب ✓'); loadTasks(true); openRequest(r.id); } catch (e) { toast(errText(e), null, true); }
+  },
   rMode: (d) => { R.mode = d.v; R.anchor = new Date(); R.data = null; loadReport(); },
   rShift: (d) => {
     const a = R.anchor, n = +d.n;

@@ -170,6 +170,17 @@ async function doAuth(initData: string) {
 async function onPush(rec: any) {
   const p = (await srv(`profiles?select=tg_id,role&id=eq.${rec.user_id}`))[0];
   if (!p?.tg_id) return;
+  if (rec.request_id && !rec.booking_id) {
+    const r = (await srv(`booking_requests?select=id,code,script_file_id,script_file_type&id=eq.${rec.request_id}`))[0];
+    const text = `<b>${escH(rec.title)}</b>\n${escH(rec.body)}`;
+    const markup = { inline_keyboard: [[{ text: "📝 فتح الطلب", web_app: { url: APP + `?r=${rec.request_id}` } }]] };
+    if (["request", "request_script"].includes(rec.kind) && r?.script_file_id) {
+      const sent = await sendFile(p.tg_id, r.script_file_id, r.script_file_type || "document", text, markup);
+      if (sent.ok) return;
+    }
+    await tg("sendMessage", { chat_id: p.tg_id, text, parse_mode: "HTML", reply_markup: markup, disable_notification: !rec.is_important });
+    return;
+  }
   let b: any = null;
   if (rec.booking_id) {
     b = (await srv(`bookings?select=id,code,script_file_id,script_file_type,audio_file_id,audio_file_type&id=eq.${rec.booking_id}`))[0];
@@ -200,7 +211,16 @@ async function onUpdate(up: any) {
     const cap = String(m.caption ?? "");
     const code = (cap.match(/#?(\d{4,6})/) ?? [])[1];
     const name = file.file_name ?? (type === "voice" ? "تسجيل صوتي.ogg" : m.audio?.title ? `${m.audio.title}.mp3` : null);
-    let res: any;
+    let res: any = null;
+    try {
+      res = await srvRpc("tg_request_file", {
+        p_tg_id: m.from.id, p_code: code ? Number(code) : null, p_file_id: file.file_id, p_file_type: type, p_name: name,
+      });
+    } catch (_) { res = null; }
+    if (res) {
+      await tg("sendMessage", { chat_id: chat, text: res.msg, reply_to_message_id: m.message_id });
+      return;
+    }
     try {
       res = await srvRpc("tg_file_received", {
         p_tg_id: m.from.id, p_code: code ? Number(code) : null, p_file_id: file.file_id, p_file_type: type,
@@ -264,7 +284,9 @@ async function setup() {
 
       case "send_file": {
         const { token, profile } = await whoFromToken(req);
-        const f = await userRpc(token, "file_info", { p_booking: body.booking, p_kind: body.kind });
+        const f = body.request
+          ? await userRpc(token, "request_file_info", { p_request: body.request })
+          : await userRpc(token, "file_info", { p_booking: body.booking, p_kind: body.kind });
         const r = await sendFile(profile.tg_id, f.file_id, f.file_type, escH(f.caption));
         if (!r.ok) return fail("ما زبط الإرسال: " + (r.description ?? ""));
         return json({ ok: true });
@@ -272,11 +294,13 @@ async function setup() {
 
       case "pending": {
         const { token, profile } = await whoFromToken(req);
-        const p = await userRpc(token, "tg_set_pending", { p_booking: body.booking, p_kind: body.kind });
+        const p = body.request
+          ? await userRpc(token, "tg_set_pending_request", { p_request: body.request })
+          : await userRpc(token, "tg_set_pending", { p_booking: body.booking, p_kind: body.kind });
         const what = p.kind === "script" ? "ملف السكربت (Word)" : "الملف الصوتي (المكساج النهائي)";
         await tg("sendMessage", {
           chat_id: profile.tg_id, parse_mode: "HTML",
-          text: `📎 ابعت هلق ${what}\nلحلقة: <b>${escH(p.title)}</b>${p.episode ? " — " + escH(p.episode) : ""}  <code>#${p.code}</code>\n\nبتضل بانتظار الملف لمدة 30 دقيقة.${p.kind === "audio" ? "\nفيك تكتب ملاحظة للناشر مع الملف." : ""}`,
+          text: `📎 ابعت هلق ${what}\n${body.request ? "لطلب الحجز" : "لحلقة"}: <b>${escH(p.title)}</b>${p.episode ? " — " + escH(p.episode) : ""}  <code>#${p.code}</code>\n\nبتضل بانتظار الملف لمدة 30 دقيقة.${p.kind === "audio" ? "\nفيك تكتب ملاحظة للناشر مع الملف." : ""}`,
         });
         return json({ ok: true, code: p.code });
       }

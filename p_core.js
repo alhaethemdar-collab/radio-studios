@@ -185,6 +185,15 @@ const API = {
   async notifications() {
     return (await this.req('GET', `notifications?select=*&user_id=eq.${this.uid}&order=created_at.desc&limit=200`)).map(Nt);
   },
+  async requests() {
+    const sel = encodeURIComponent('*,creator:profiles!booking_requests_created_by_fkey(full_name),assignee:profiles!booking_requests_assigned_to_fkey(full_name)');
+    return (await this.req('GET', `booking_requests?select=${sel}&or=(status.eq.open,created_at.gt.${encodeURIComponent(new Date(Date.now() - 14 * 864e5).toISOString())})&order=created_at.desc&limit=100`)).map(Rq);
+  },
+  async request(id) {
+    const sel = encodeURIComponent('*,creator:profiles!booking_requests_created_by_fkey(full_name),assignee:profiles!booking_requests_assigned_to_fkey(full_name)');
+    const r = await this.req('GET', `booking_requests?select=${sel}&id=eq.${id}`);
+    return r && r[0] ? Rq(r[0]) : null;
+  },
   markRead(id) { return this.req('PATCH', `notifications?id=eq.${id}`, { read_at: new Date().toISOString() }); },
   markAllRead() { return this.req('PATCH', `notifications?user_id=eq.${this.uid}&read_at=is.null`, { read_at: new Date().toISOString() }); },
   updateName(n) { return this.req('PATCH', `profiles?id=eq.${this.uid}`, { full_name: n }); },
@@ -334,11 +343,21 @@ function Bk(m) {
   return b;
 }
 
+function Rq(m) {
+  return {
+    id: m.id, code: m.code, createdBy: m.created_by, creator: m.creator?.full_name || '—',
+    assignedTo: m.assigned_to, assignee: m.assignee?.full_name || '—',
+    entity: m.entity, title: m.title, episode: m.episode, guestName: m.guest_name, guestPhone: m.guest_phone, notes: m.notes,
+    scriptFileId: m.script_file_id, scriptName: m.script_name, scriptAt: m.script_at ? new Date(m.script_at) : null,
+    status: m.status, bookingId: m.booking_id, at: new Date(m.created_at),
+  };
+}
+
 function Nt(m) {
   return {
-    id: m.id, bookingId: m.booking_id, kind: m.kind, title: m.title, body: m.body,
+    id: m.id, bookingId: m.booking_id, requestId: m.request_id, kind: m.kind, title: m.title, body: m.body,
     important: !!m.is_important, read: !!m.read_at, at: new Date(m.created_at),
-    icon: { assignment: 'assign', occupancy: 'radio', readiness: 'person', done: 'done', cancelled: 'cancel', reminder: 'alarm', script: 'doc', updated: 'edit', mix: 'audio', received: 'done' }[m.kind] || 'bell',
+    icon: { assignment: 'assign', occupancy: 'radio', readiness: 'person', done: 'done', cancelled: 'cancel', reminder: 'alarm', script: 'doc', updated: 'edit', mix: 'audio', received: 'done', request: 'assign', request_script: 'doc', request_done: 'done' }[m.kind] || 'bell',
   };
 }
 
