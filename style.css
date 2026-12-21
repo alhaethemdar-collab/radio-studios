@@ -121,7 +121,7 @@ button { font-family: inherit; cursor: pointer; }
 .inp { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: .55rem; padding: .7rem .75rem; font-size: 1rem; outline: none; }
 .inp:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(185,167,121,.3); }
 textarea.inp { min-height: 4.5rem; resize: none; }
-.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .6rem; }
 .tsel { display: flex; gap: .3rem; align-items: center; direction: ltr; }
 .tsel select { flex: 1; min-width: 0; text-align: center; padding: .65rem .2rem; }
 .row2 > div { min-width: 0; }
@@ -249,3 +249,11 @@ a.chip { text-decoration: none; display: inline-flex; align-items: center; gap: 
 .dt.req{background:var(--gold2);color:#fff}
 .dt.req b{font-size:.85rem}
 .inp:disabled{opacity:.75}
+
+/* منع السكرول الأفقي (حقل التاريخ بالآيفون بياخد عرض أكبر من الشاشة) */
+.scroll{overflow-x:hidden}
+.inp{max-width:100%;min-width:0}
+input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-height:2.95rem;line-height:1.4;text-align:right}
+input[type=date].inp::-webkit-date-and-time-value{text-align:right}
+.draftban{display:flex;align-items:center;gap:.5rem;margin:.7rem .9rem 0;padding:.55rem .75rem;border-radius:12px;background:color-mix(in srgb,var(--em) 14%,transparent);border:1px solid var(--em);font-size:.82rem}
+.draftban span{flex:1}

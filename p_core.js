@@ -154,7 +154,7 @@ const API = {
      + 'mixer:profiles!bookings_mix_by_fkey(full_name),receiver:profiles!bookings_received_by_fkey(full_name),'
      + 'booking_presenters(status,note,presenter:profiles(id,full_name))',
 
-  async profiles() { return this.req('GET', 'profiles?select=id,full_name,role,is_admin,tg_username,tg_id&order=full_name'); },
+  async profiles() { return this.req('GET', 'profiles?select=id,full_name,role,is_admin,tg_username,tg_id,active&order=full_name'); },
 
   /** دالة البوت على Supabase */
   async fn(action, payload = {}, auth = true) {
@@ -287,14 +287,29 @@ const ROLE = {
 const ROLE_HINT = {
   control_coordinator: 'يحق لك الحجز، وتعديل هيئة الحجز (مستعد / غير مستعد)، ورفع السكربت والتقارير',
   coordinator: 'يحق لك حجز الاستديو ورفع السكربت والتقارير',
-  guest_coordinator: 'يحق لك حجز الاستديو (قسم الضيوف) ورفع السكربت والتقارير',
-  news_coordinator: 'يحق لك حجز الاستديو (قسم الأخبار) ورفع السكربت والتقارير',
+  guest_coordinator: 'يحق لك حجز الاستديو ورفع السكربت والتقارير (تنسيق الضيوف)',
+  news_coordinator: 'يحق لك حجز الاستديو ورفع السكربت والتقارير (قسم الأخبار)',
   control: 'تصلك مهام الكونترول وتعطي هيئة الحجز (مستعد / غير مستعد)',
   presenter_coordinator: 'يحق لك حجز الاستديو، وتصلك مهام التسجيل كمذيع وتعطي استعدادك',
   presenter: 'تصلك مهام التسجيل والسكربت وتعطي استعدادك',
   publisher: 'يصلك إشعار بإنجاز التسجيل وجاهزية المكساج النهائي، وتستلم المادة للنشر',
   observer: 'متابعة الجدول والتقارير فقط',
 };
+// ---------- جهات الحجز والقوائم ----------
+// الجهة بتنحفظ بعمود entity، والقسم (dept) بينحسب منها بقاعدة البيانات
+const DEPTS = [
+  { v: 'قسم البرامج', k: 'prog' },
+  { v: 'قسم الأخبار', k: 'news' },
+  { v: 'قسم الإنتاج الصوتي', k: 'audio' },
+  { v: 'قسم الأناشيد', k: 'anthem' },
+];
+const deptKind = (entity) => (DEPTS.find((d) => d.v === entity) || {}).k || '';
+// أسماء البرامج (قسم البرامج) — بيضاف بآخرها خيار «برنامج آخر»
+const PROGRAMS = [];
+// مواد قسم الأخبار (نشرة، موجز...) — بيضاف بآخرها خيار «مادة أخرى»
+const NEWS_ITEMS = [];
+const OTHER = '__other';
+
 const BOOK_ROLES = ['control_coordinator', 'coordinator', 'guest_coordinator', 'news_coordinator', 'presenter_coordinator'];
 const PRESENTER_ROLES = ['presenter', 'presenter_coordinator'];
 const CTRL_ROLES = ['control', 'control_coordinator'];
@@ -357,7 +372,7 @@ function Nt(m) {
   return {
     id: m.id, bookingId: m.booking_id, requestId: m.request_id, kind: m.kind, title: m.title, body: m.body,
     important: !!m.is_important, read: !!m.read_at, at: new Date(m.created_at),
-    icon: { assignment: 'assign', occupancy: 'radio', readiness: 'person', done: 'done', cancelled: 'cancel', reminder: 'alarm', script: 'doc', updated: 'edit', mix: 'audio', received: 'done', request: 'assign', request_script: 'doc', request_done: 'done' }[m.kind] || 'bell',
+    icon: { assignment: 'assign', occupancy: 'radio', readiness: 'person', done: 'done', cancelled: 'cancel', reminder: 'alarm', script: 'doc', updated: 'edit', mix: 'audio', received: 'done', soon: 'alarm', request: 'assign', request_script: 'doc', request_done: 'done' }[m.kind] || 'bell',
   };
 }
 

@@ -179,10 +179,10 @@ begin
   end if;
   if r.id is null then return null; end if;
   if r.status <> 'open' then
-    return json_build_object('ok', false, 'msg', 'الطلب #' || r.code || ' ' || case when r.status = 'scheduled' then 'صار حجز. ابعت السكربت برمز الحجز.' else 'ملغى.' end);
+    return json_build_object('ok', false, 'msg', 'الطلب #' || r.code || ' ' || case when r.status = 'scheduled' then 'أصبح حجزاً. أرسل السكربت برمز الحجز.' else 'ملغى.' end);
   end if;
   if not (r.created_by = me.id or r.assigned_to = me.id or me.is_admin) then
-    return json_build_object('ok', false, 'msg', 'ما عندك صلاحية ترسل سكربت لهالطلب.');
+    return json_build_object('ok', false, 'msg', 'لا تملك صلاحية إرسال سكربت لهذا الطلب.');
   end if;
   update public.booking_requests set script_file_id = p_file_id, script_file_type = p_file_type,
          script_name = coalesce(p_name, 'سكربت.docx'), script_at = now() where id = r.id;

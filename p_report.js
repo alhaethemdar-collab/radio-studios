@@ -49,7 +49,7 @@ function reportRows(list) {
     b.episode || '-',
     b.guestPhone || '-',
     b.notes || '',
-    `${b.entity} (${b.dept})`,
+    deptKind(b.entity) ? b.entity : `${b.entity} (${b.dept})`,
     b.studio,
     b.control || '-',
     b.mixStatus === 'received' ? 'استلمها الناشر ✔' : b.mixStatus === 'ready' ? 'المكساج جاهز' : b.isDone ? 'منجزة ✔' : b.stateText,

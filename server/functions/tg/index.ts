@@ -227,7 +227,7 @@ async function onUpdate(up: any) {
         p_name: name, p_size: file.file_size ?? null, p_caption: cap || null,
       });
     } catch (e) {
-      res = { ok: false, msg: "صار خطأ: " + String((e as Error).message).slice(0, 200) };
+      res = { ok: false, msg: "حدث خطأ: " + String((e as Error).message).slice(0, 200) };
     }
     await tg("sendMessage", { chat_id: chat, text: res.msg, reply_to_message_id: m.message_id });
     return;
@@ -238,8 +238,8 @@ async function onUpdate(up: any) {
     chat_id: chat,
     parse_mode: "HTML",
     text: known
-      ? `أهلاً ${escH(known.full_name)} 👋\nافتح التطبيق من الزر تحت.\n\n📎 لإرسال سكربت أو مادة صوتية: ابعت الملف هون واكتب رمز الحجز معه (مثال: <code>#1001</code>)، أو اكبس «إرسال عبر البوت» من تفاصيل الحجز.`
-      : `أهلاً بك ببوت حجز استديوهات إذاعة الجيش العربي السوري 🎙️\nاكبس «فتح التطبيق» لتسجيل حسابك، وبعدها مدير النظام بيحدد صلاحيتك.`,
+      ? `أهلاً ${escH(known.full_name)} 👋\nافتح التطبيق من الزر أدناه.\n\n📎 لإرسال سكربت أو مادة صوتية: أرسل الملف هنا واكتب رمز الحجز معه (مثال: <code>#1001</code>)، أو اضغط «إرسال عبر البوت» من تفاصيل الحجز.`
+      : `أهلاً بك في بوت حجز استديوهات إذاعة الجيش العربي السوري 🎙️\nاضغط «فتح التطبيق» لتسجيل حسابك، ثم يحدد مدير النظام صلاحيتك.`,
     reply_markup: openBtn(null, "🎙️ فتح التطبيق"),
   });
   void text;
@@ -288,7 +288,7 @@ async function setup() {
           ? await userRpc(token, "request_file_info", { p_request: body.request })
           : await userRpc(token, "file_info", { p_booking: body.booking, p_kind: body.kind });
         const r = await sendFile(profile.tg_id, f.file_id, f.file_type, escH(f.caption));
-        if (!r.ok) return fail("ما زبط الإرسال: " + (r.description ?? ""));
+        if (!r.ok) return fail("تعذّر الإرسال: " + (r.description ?? ""));
         return json({ ok: true });
       }
 
@@ -300,7 +300,7 @@ async function setup() {
         const what = p.kind === "script" ? "ملف السكربت (Word)" : "الملف الصوتي (المكساج النهائي)";
         await tg("sendMessage", {
           chat_id: profile.tg_id, parse_mode: "HTML",
-          text: `📎 ابعت هلق ${what}\n${body.request ? "لطلب الحجز" : "لحلقة"}: <b>${escH(p.title)}</b>${p.episode ? " — " + escH(p.episode) : ""}  <code>#${p.code}</code>\n\nبتضل بانتظار الملف لمدة 30 دقيقة.${p.kind === "audio" ? "\nفيك تكتب ملاحظة للناشر مع الملف." : ""}`,
+          text: `📎 أرسل الآن ${what}\n${body.request ? "لطلب الحجز" : "للحلقة"}: <b>${escH(p.title)}</b>${p.episode ? " — " + escH(p.episode) : ""}  <code>#${p.code}</code>\n\nسيبقى البوت بانتظار الملف مدة 30 دقيقة.${p.kind === "audio" ? "\nيمكنك كتابة ملاحظة للناشر مع الملف." : ""}`,
         });
         return json({ ok: true, code: p.code });
       }
@@ -316,7 +316,7 @@ async function setup() {
         form.append("caption", String(body.caption ?? "").slice(0, 1000));
         form.append("document", new Blob([bytes], { type: String(body.mime ?? "application/octet-stream") }), String(body.name ?? "report"));
         const r = await tgForm("sendDocument", form);
-        if (!r.ok) return fail("ما زبط الإرسال: " + (r.description ?? ""));
+        if (!r.ok) return fail("تعذّر الإرسال: " + (r.description ?? ""));
         return json({ ok: true });
       }
     }

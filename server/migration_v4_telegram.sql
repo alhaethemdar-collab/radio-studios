@@ -180,7 +180,7 @@ begin
 
   if p_code is not null then
     select * into b from public.bookings where code = p_code;
-    if b.id is null then return json_build_object('ok', false, 'msg', 'ما في حجز بالرمز #' || p_code); end if;
+    if b.id is null then return json_build_object('ok', false, 'msg', 'لا يوجد حجز بالرمز #' || p_code); end if;
     v_kind := case when v_audio then 'audio' when v_word then 'script'
                    when v_state->>'booking' = b.id::text then v_state->>'kind' end;
   elsif v_state is not null and (v_state->>'until')::numeric > extract(epoch from now()) then
@@ -188,18 +188,18 @@ begin
     v_kind := v_state->>'kind';
   else
     return json_build_object('ok', false, 'msg',
-      'لأي حجز هالملف؟ ابعته من جديد واكتب رمز الحجز مع الملف (مثال: #1001)، أو اكبس «إرسال عبر البوت» من تفاصيل الحجز بالتطبيق.');
+      'لأي حجز هذا الملف؟ أرسله من جديد واكتب رمز الحجز معه (مثال: #1001)، أو اضغط «إرسال عبر البوت» من تفاصيل الحجز في التطبيق.');
   end if;
   if b.id is null then return json_build_object('ok', false, 'msg', 'الحجز غير موجود'); end if;
   if v_kind is null then
-    return json_build_object('ok', false, 'msg', 'ما عرفت نوع الملف. السكربت لازم يكون Word، والمادة ملف صوتي.');
+    return json_build_object('ok', false, 'msg', 'تعذّر التعرّف على نوع الملف. يجب أن يكون السكربت ملف Word، والمادة ملفاً صوتياً.');
   end if;
   v_p := b.id::text || '/tg';
   v_note := nullif(trim(regexp_replace(coalesce(p_caption,''), '#?\d{3,6}', '', 'g')), '');
 
   if v_kind = 'script' then
     if not public.can_write_script(v_p) then
-      return json_build_object('ok', false, 'msg', 'ما عندك صلاحية ترسل سكربت لهالحجز.');
+      return json_build_object('ok', false, 'msg', 'لا تملك صلاحية إرسال سكربت لهذا الحجز.');
     end if;
     update public.bookings set script_file_id = p_file_id, script_file_type = p_file_type where id = b.id;
     perform public.set_script(b.id, v_p, coalesce(p_name, 'سكربت.docx'));
@@ -214,8 +214,8 @@ begin
   update public.profiles set tg_state = null where id = me.id;
   return json_build_object('ok', true, 'kind', v_kind, 'code', b.code,
     'msg', case when v_kind = 'script'
-                then '✅ وصل السكربت وانبعت للمذيعين والكونترول — ' || coalesce(b.title, b.entity) || ' (#' || b.code || ')'
-                else '✅ وصلت المادة وانبعتت للناشر — ' || coalesce(b.title, b.entity) || ' (#' || b.code || ')' end);
+                then '✅ وصل السكربت وأُرسل إلى المذيعين والكونترول — ' || coalesce(b.title, b.entity) || ' (#' || b.code || ')'
+                else '✅ وصلت المادة وأُرسلت إلى الناشر — ' || coalesce(b.title, b.entity) || ' (#' || b.code || ')' end);
 end $$;
 
 -- ---------- صلاحيات ----------

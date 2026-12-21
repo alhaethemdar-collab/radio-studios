@@ -61,9 +61,75 @@ const canBook = () => !!App.me && BOOK_ROLES.includes(App.me.role);
 const isCC = () => !!App.me && App.me.role === 'control_coordinator';
 const isCtrlAny = () => !!App.me && CTRL_ROLES.includes(App.me.role);
 const canReport = () => !!App.me && (canBook() || App.me.role === 'observer' || App.me.is_admin);
-const controls = () => App.people.filter((p) => CTRL_ROLES.includes(p.role));
-const presenters = () => App.people.filter((p) => PRESENTER_ROLES.includes(p.role));
-const bookers = () => App.people.filter((p) => BOOK_ROLES.includes(p.role));
+const controls = () => App.people.filter((p) => p.active !== false && CTRL_ROLES.includes(p.role));
+const presenters = () => App.people.filter((p) => p.active !== false && PRESENTER_ROLES.includes(p.role));
+
+// ---------- المسودات: البيانات المكتوبة ما بتضيع إذا طلع المستخدم من الصفحة ----------
+const DRAFT = {
+  get(k) { try { const d = JSON.parse(localStorage.getItem('draft:' + k) || 'null'); if (d && Date.now() - d.t < 864e5) return d.v; } catch (e) {} return null; },
+  set(k, v) { try { localStorage.setItem('draft:' + k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} },
+  del(k) { try { localStorage.removeItem('draft:' + k); } catch (e) {} },
+};
+const DKEYS = ['entity', 'prog', 'title', 'episode', 'guest', 'phone', 'notes'];
+
+// ---------- حقول جهة الحجز حسب القسم ----------
+function deptList(entity) { const k = deptKind(entity); return k === 'prog' ? PROGRAMS : k === 'news' ? NEWS_ITEMS : []; }
+function initProg(st) { const L = deptList(st.entity); st.prog = L.includes(st.title) ? st.title : st.title ? OTHER : ''; }
+/** st: حالة النموذج — px: بادئة معرفات الحقول — dis: الحقول مقفولة (بيانات طلب) */
+function deptFieldsHtml(st, px, dis) {
+  const d = dis ? 'disabled' : '';
+  const k = deptKind(st.entity);
+  const legacy = st.entity && !k;   // جهة قديمة مكتوبة نصاً قبل تحديد الأقسام
+  let h = `<div class="fld"><label>جهة الحجز *</label><select class="inp" id="${px}Ent" ${d}><option value="">— اختر القسم —</option>
+    ${DEPTS.map((x) => `<option ${st.entity === x.v ? 'selected' : ''}>${x.v}</option>`).join('')}
+    ${legacy ? `<option selected>${esc(st.entity)}</option>` : ''}</select></div>`;
+  if (!st.entity) return h;
+  const listFld = (label, list, otherLbl, txtLbl, ph) => {
+    if (!list.length) return `<div class="fld"><label>${txtLbl}</label><input class="inp" id="${px}Title" ${d} value="${esc(st.title)}" placeholder="${ph}"></div>`;
+    return `<div class="fld"><label>${label}</label><select class="inp" id="${px}Prog" ${d}><option value="">— اختر —</option>
+      ${list.map((x) => `<option ${st.prog === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}
+      <option value="${OTHER}" ${st.prog === OTHER ? 'selected' : ''}>${otherLbl}</option></select></div>`
+      + (st.prog === OTHER ? `<div class="fld"><label>${txtLbl}</label><input class="inp" id="${px}Title" ${d} value="${esc(st.title)}" placeholder="${ph}"></div>` : '');
+  };
+  if (k === 'prog' || legacy) {
+    h += listFld('اسم البرنامج *', PROGRAMS, 'برنامج آخر', 'اسم البرنامج *', 'اكتب اسم البرنامج')
+      + `<div class="fld"><label>اسم الحلقة</label><input class="inp" id="${px}Epi" ${d} value="${esc(st.episode)}"></div>
+      <div class="fld"><div class="row2">
+        <div><label>اسم الضيف</label><input class="inp" id="${px}Guest" ${d} value="${esc(st.guest)}" placeholder="لا يحتاج"></div>
+        <div><label>رقم تواصل الضيف</label><input class="inp" id="${px}Phone" ${d} type="tel" dir="ltr" value="${esc(st.phone)}"></div>
+      </div></div>`;
+  } else if (k === 'news') {
+    h += listFld('المادة الإخبارية', NEWS_ITEMS, 'مادة أخرى', 'اسم المادة (اختياري)', 'مثال: نشرة الثانية ظهراً');
+  } else {
+    h += `<div class="fld"><label>اسم المادة (اختياري)</label><input class="inp" id="${px}Title" ${d} value="${esc(st.title)}" placeholder="${k === 'anthem' ? 'مثال: اسم النشيد' : 'مثال: فاصل، إعلان، ومضة'}"></div>`;
+  }
+  return h;
+}
+/** قراءة حقول الجهة من الصفحة إلى الحالة */
+function deptRead(st, px, el) {
+  const g = (id) => $('#' + px + id, el);
+  const ent = g('Ent'); if (!ent) return;
+  if (ent.value !== st.entity) {   // تغيّر القسم ← تفريغ الحقول اللي ما بتخصه
+    st.entity = ent.value; st.prog = ''; st.title = ''; st.episode = ''; st.guest = ''; st.phone = '';
+    return;
+  }
+  const pr = g('Prog');
+  if (pr && pr.value !== st.prog) { st.prog = pr.value; st.title = pr.value === OTHER ? '' : pr.value; }
+  else if (pr && pr.value !== OTHER) st.title = pr.value;
+  else st.title = g('Title') ? g('Title').value : (pr ? '' : st.title);
+  const k = deptKind(st.entity);
+  if (k === 'prog' || (st.entity && !k)) {
+    st.episode = g('Epi')?.value || ''; st.guest = g('Guest')?.value || ''; st.phone = g('Phone')?.value || '';
+  } else { st.episode = ''; st.guest = ''; st.phone = ''; }
+}
+/** التحقق من حقول الجهة؛ بيرجع رسالة خطأ أو '' */
+function deptCheck(st) {
+  if (!st.entity) return 'اختر جهة الحجز';
+  const k = deptKind(st.entity);
+  if ((k === 'prog' || (!k)) && !String(st.title || '').trim()) return 'اختر اسم البرنامج أو اكتبه';
+  return '';
+}
+const bookers = () => App.people.filter((p) => p.active !== false && BOOK_ROLES.includes(p.role));
 const canRequest = () => !!App.me && (App.me.is_admin || canBook());
 
 // ---------- البداية ----------
@@ -72,7 +138,7 @@ async function boot() {
   if (N && N.setServer) N.setServer(CFG.SB_URL, CFG.SB_KEY);
   if (!CFG.SB_URL || CFG.SB_URL.includes('YOUR-PROJECT')) {
     $('#view').innerHTML = `<div class="page login"><div class="in"><img class="lg" src="img/logo_v.png">
-      <p class="center" style="line-height:1.9">لم يُضبط عنوان الخادم بعد.<br>عبّي SB_URL و SB_KEY بملف config.js</p></div></div>`;
+      <p class="center" style="line-height:1.9">لم يُضبط عنوان الخادم بعد.<br>املأ SB_URL و SB_KEY في ملف config.js</p></div></div>`;
     $('#nav').hidden = true;
     return;
   }
@@ -106,7 +172,7 @@ function renderOpenFromBot() {
   $('#nav').hidden = true;
   $('#view').innerHTML = `<div class="page login"><div class="in"><img class="lg" src="img/logo_v.png">
     <div class="tag">هنا صوت الجيش العربي السوري</div><div class="ln"></div>
-    <p class="center" style="line-height:1.9">هذا التطبيق يعمل من داخل تلغرام.<br>افتح البوت واكبس «فتح التطبيق»</p>
+    <p class="center" style="line-height:1.9">هذا التطبيق يعمل من داخل تلغرام.<br>افتح البوت واضغط «فتح التطبيق»</p>
     <a class="btn gold" style="text-decoration:none" href="https://t.me/Radio_sy_Bot">فتح @Radio_sy_Bot</a></div></div>`;
 }
 
@@ -406,20 +472,33 @@ function cellTap(di, h) {
   const d = App.week.days[di];
   const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), CFG.START_H + h);
   if (start.getTime() + 3600000 < Date.now()) return toast('لا يمكن الحجز في وقت مضى', null, true);
-  openForm(start, App.week.studio);
+  openForm(start, App.week.studio, null, true);
 }
 
 // ---------- نموذج الحجز ----------
 let F = null;
-function openForm(start, studio, req) {
+function openForm(start, studio, req, keepSlot) {
   const st = start < new Date() ? new Date(Math.ceil(Date.now() / 900000) * 900000) : start;
   F = {
     studio, date: `${st.getFullYear()}-${two(st.getMonth() + 1)}-${two(st.getDate())}`,
     fh: st.getHours(), fm: st.getMinutes() - (st.getMinutes() % 15), th: (st.getHours() + 1) % 24, tm: st.getMinutes() - (st.getMinutes() % 15),
     control: isCC() ? App.me.id : '', pres: new Set(), entity: '', title: '', notes: '', busy: false,
-    episode: '', guest: '', phone: '', file: null, req: req || null,
+    episode: '', guest: '', phone: '', file: null, req: req || null, prog: '',
   };
   if (req) Object.assign(F, { entity: req.entity || '', title: req.title || '', episode: req.episode || '', guest: req.guestName || '', phone: req.guestPhone || '', notes: req.notes || '' });
+  initProg(F);
+  F.key = req ? 'req:' + req.id : 'book';
+  const d = DRAFT.get(F.key);
+  if (d) {
+    const slot = ['studio', 'date', 'fh', 'fm', 'th', 'tm'];
+    for (const k of Object.keys(d)) {
+      if (k === 'pres') F.pres = new Set(d.pres || []);
+      else if (keepSlot && slot.includes(k)) continue;
+      else if (req && DKEYS.includes(k) && k !== 'notes') continue;
+      else F[k] = d[k];
+    }
+    F.restored = true;
+  }
   F.el = pushPage('', 'slide', () => { F = null; });
   renderForm();
 }
@@ -442,7 +521,8 @@ function renderForm() {
   F.el.innerHTML = `
     <div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>${F.req ? 'تحديد موعد الطلب' : 'حجز استديو'}</h1><span class="sp"></span></div>
     <div class="scroll">
-      ${F.req ? `<div class="reqban">${ic('assign')}<div><b>طلب #${F.req.code} من ${esc(F.req.creator)}</b><div class="muted">حدّد الاستديو والموعد والكونترول والمذيعين${F.req.scriptName ? ' — السكربت مرفق وبيوصلهم تلقائياً' : ''}</div></div></div>` : ''}
+      ${F.req ? `<div class="reqban">${ic('assign')}<div><b>طلب #${F.req.code} من ${esc(F.req.creator)}</b><div class="muted">حدّد الاستديو والموعد والكونترول والمذيعين${F.req.scriptName ? ' — السكربت مرفق وسيصلهم تلقائياً' : ''}</div></div></div>` : ''}
+      ${F.restored ? `<div class="draftban">${ic('edit')}<span>تمت استعادة البيانات التي أدخلتها سابقاً ولم تُحفظ.</span><button class="chip" data-a="fClear">تفريغ</button></div>` : ''}
       <div class="sec">${ic('cal')} الاستديو والموعد</div>
       <div class="seg" style="margin-top:0">${[[1, 'الاستديو الأول'], [2, 'الاستديو الثاني']].map(([v, t]) =>
         `<button class="${F.studio === v ? 'on' : ''}" data-a="fStudio" data-v="${v}">${t}</button>`).join('')}</div>
@@ -455,13 +535,7 @@ function renderForm() {
       <div class="dur ${mins > 0 ? '' : 'err'}">${mins > 0 ? `المدة: ${Math.floor(mins / 60)} ساعة${mins % 60 ? ` و ${mins % 60} دقيقة` : ''}` : 'وقت النهاية يجب أن يكون بعد البداية'}</div>
 
       <div class="sec">${ic('edit')} بيانات الحجز</div>
-      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="fEnt" ${F.req ? 'disabled' : ''} value="${esc(F.entity)}" placeholder="مثال: إدارة البرامج والإنتاج"></div>
-      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="fTitle" ${F.req ? 'disabled' : ''} value="${esc(F.title)}" placeholder="مثال: أمجاد"></div>
-      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="fEpi" ${F.req ? 'disabled' : ''} value="${esc(F.episode)}"></div>
-      <div class="fld"><div class="row2">
-        <div><label>اسم الضيف</label><input class="inp" id="fGuest" ${F.req ? 'disabled' : ''} value="${esc(F.guest)}" placeholder="لا يحتاج"></div>
-        <div><label>رقم تواصل الضيف</label><input class="inp" id="fPhone" ${F.req ? 'disabled' : ''} type="tel" dir="ltr" value="${esc(F.phone)}"></div>
-      </div></div>
+      ${deptFieldsHtml(F, 'f', !!F.req)}
 
       <div class="sec">${ic('radio')} الكنترول</div>
       <div class="fld"><select class="inp" id="fCtrl"><option value="">— بدون تحديد —</option>
@@ -472,7 +546,7 @@ function renderForm() {
         : '<span class="muted">لا يوجد مقدمون مسجّلون بعد</span>'}</div>
 
       ${F.req ? '' : `<div class="sec">${ic('doc')} سكربت الحلقة (Word)</div>
-      <p class="muted" style="margin:0 .9rem .4rem">بعد تأكيد الحجز بتقدر تبعت السكربت للبوت مباشرة، أو لاحقاً من تفاصيل الحجز.</p>`}
+      <p class="muted" style="margin:0 .9rem .4rem">بعد تأكيد الحجز يمكنك إرسال السكربت إلى البوت مباشرة، أو لاحقاً من تفاصيل الحجز.</p>`}
 
       <div class="sec">${ic('edit')} ملاحظات</div>
       <div class="fld"><textarea class="inp" id="fNotes" placeholder="تفاصيل للكنترول والمذيعين (اختياري)">${esc(F.notes)}</textarea></div>
@@ -481,25 +555,41 @@ function renderForm() {
     </div>`;
 }
 
-/** نقرأ الحقول قبل أي إعادة رسم مشان ما يضيع المكتوب */
+/** قراءة الحقول قبل أي إعادة رسم كي لا يضيع ما كُتب */
 function fRead() {
   if (!F || !$('#fEnt', F.el)) return;
-  F.entity = $('#fEnt', F.el).value; F.title = $('#fTitle', F.el).value; F.notes = $('#fNotes', F.el).value;
-  F.episode = $('#fEpi', F.el).value; F.guest = $('#fGuest', F.el).value; F.phone = $('#fPhone', F.el).value;
+  deptRead(F, 'f', F.el);
+  F.notes = $('#fNotes', F.el).value;
   F.control = $('#fCtrl', F.el).value;
   F.date = $('#fDate', F.el).value || F.date;
   F.fh = +$('#fFh', F.el).value; F.fm = +$('#fFm', F.el).value; F.th = +$('#fTh', F.el).value; F.tm = +$('#fTm', F.el).value;
 }
 
+function draftSave() {
+  if (F && F.el.isConnected) {
+    fRead();
+    const v = { studio: F.studio, date: F.date, fh: F.fh, fm: F.fm, th: F.th, tm: F.tm, control: F.control, pres: [...F.pres] };
+    DKEYS.forEach((k) => { v[k] = F[k]; });
+    DRAFT.set(F.key, v);
+  }
+  if (RQ && RQ.el.isConnected) {
+    rqRead();
+    const v = { assignee: RQ.assignee }; DKEYS.forEach((k) => { v[k] = RQ[k]; });
+    DRAFT.set('rq', v);
+  }
+}
+
 async function fSave() {
   fRead();
   const { s, e } = fDates();
-  if (!F.entity.trim()) return toast('حدد الجهة المستفيدة', null, true);
+  const de = F.req ? '' : deptCheck(F);
+  if (de) return toast(de, null, true);
   if (e <= s) return toast('وقت النهاية يجب أن يكون بعد وقت البداية', null, true);
   if (s.getTime() < Date.now() - 5 * 60000) return toast('لا يمكن الحجز في وقت مضى', null, true);
   if (!F.pres.size && !(await dialog({ title: 'بدون مذيع؟', text: 'لم تحدد أي مذيع لهذا الحجز. متابعة؟', ok: 'متابعة' }))) return;
   F.busy = true; renderForm();
   if (F.req) return fSaveReq(s, e);
+  const key = F.key;
   try {
     const id = await API.rpc('create_booking', {
       p_studio: F.studio, p_start: s.toISOString(), p_end: e.toISOString(),
@@ -508,10 +598,11 @@ async function fSave() {
       p_episode: F.episode.trim() || null, p_guest_name: F.guest.trim() || null, p_guest_phone: F.phone.trim() || null,
     });
     toast('تم الحجز وإرسال الإشعارات ✓');
+    DRAFT.del(key);
     popPage();
     refreshViews();
     const nb = await API.booking(id).catch(() => null);
-    if (await dialog({ title: `تم الحجز ✓ ${nb?.code ? '#' + nb.code : ''}`, text: 'بدك تبعت سكربت الحلقة (Word) للبوت هلق؟', ok: 'إرسال الآن', cancel: 'لاحقاً' })) {
+    if (await dialog({ title: `تم الحجز ✓ ${nb?.code ? '#' + nb.code : ''}`, text: 'هل تريد إرسال سكربت الحلقة (Word) إلى البوت الآن؟', ok: 'إرسال الآن', cancel: 'لاحقاً' })) {
       sendViaBot(id, 'script');
     }
   } catch (err) {
@@ -528,9 +619,10 @@ async function fSaveReq(s, e) {
       p_control: F.control || null, p_presenters: [...F.pres], p_notes: F.notes.trim() || null,
     });
     toast('تم تحديد الموعد وإرسال الإشعارات ✓');
+    DRAFT.del('req:' + req.id);
     popPage(); refreshViews(); if (App.tab === 'tasks') loadTasks(true);
     if (!req.scriptName) {
-      if (await dialog({ title: 'تم الحجز ✓', text: 'الطلب ما فيه سكربت. بدك تبعت السكربت للبوت هلق؟', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendViaBot(id, 'script');
+      if (await dialog({ title: 'تم الحجز ✓', text: 'لم يُرفق سكربت بهذا الطلب. هل تريد إرسال السكربت إلى البوت الآن؟', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendViaBot(id, 'script');
     } else openBooking(id);
   } catch (err) {
     if (F) { F.busy = false; renderForm(); }
@@ -541,7 +633,9 @@ async function fSaveReq(s, e) {
 // ---------- طلب حجز بدون موعد ----------
 let RQ = null;
 function openReqForm() {
-  RQ = { assignee: '', entity: '', title: '', episode: '', guest: '', phone: '', notes: '', busy: false };
+  RQ = { assignee: '', entity: '', title: '', episode: '', guest: '', phone: '', notes: '', busy: false, prog: '' };
+  const d = DRAFT.get('rq');
+  if (d) { Object.assign(RQ, d); RQ.restored = true; }
   RQ.el = pushPage('', 'slide', () => { RQ = null; });
   renderReqForm();
 }
@@ -551,33 +645,28 @@ function renderReqForm() {
   RQ.el.innerHTML = `
     <div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>طلب حجز بدون موعد</h1><span class="sp"></span></div>
     <div class="scroll">
-      <p class="muted" style="margin:.8rem .9rem .2rem;line-height:1.8">سجّل بيانات الحلقة وابعت السكربت، والمنسق اللي بتختاره بيوصله إشعار وبيحدد الاستديو والموعد والمذيع والكونترول.</p>
+      ${RQ.restored ? `<div class="draftban">${ic('edit')}<span>تمت استعادة البيانات التي أدخلتها سابقاً ولم تُرسل.</span><button class="chip" data-a="rqClear">تفريغ</button></div>` : ''}
+      <p class="muted" style="margin:.8rem .9rem .2rem;line-height:1.8">سجّل بيانات الحلقة وأرسل السكربت، وسيصل إشعار إلى المنسق الذي تختاره ليحدد الاستديو والموعد والمذيع والكونترول.</p>
       <div class="sec">${ic('person')} المنسق المكلّف *</div>
       <div class="fld"><select class="inp" id="rqA"><option value="">— اختر المنسق —</option>
         ${list.map((p) => `<option value="${p.id}" ${RQ.assignee === p.id ? 'selected' : ''}>${esc(p.full_name)} — ${esc(ROLE[p.role] || p.role)}</option>`).join('')}</select></div>
       <div class="sec">${ic('edit')} بيانات الحلقة</div>
-      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="rqEnt" value="${esc(RQ.entity)}" placeholder="مثال: إدارة البرامج والإنتاج"></div>
-      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="rqTitle" value="${esc(RQ.title)}"></div>
-      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="rqEpi" value="${esc(RQ.episode)}"></div>
-      <div class="fld"><div class="row2">
-        <div><label>اسم الضيف</label><input class="inp" id="rqGuest" value="${esc(RQ.guest)}" placeholder="لا يحتاج"></div>
-        <div><label>رقم تواصل الضيف</label><input class="inp" id="rqPhone" type="tel" dir="ltr" value="${esc(RQ.phone)}"></div>
-      </div></div>
+      ${deptFieldsHtml(RQ, 'rq', false)}
       <div class="sec">${ic('edit')} ملاحظات للمنسق</div>
-      <div class="fld"><textarea class="inp" id="rqNotes" placeholder="مثلاً: يفضّل قبل الخميس، المذيع المقترح...">${esc(RQ.notes)}</textarea></div>
+      <div class="fld"><textarea class="inp" id="rqNotes" placeholder="مثال: يُفضّل قبل يوم الخميس، المذيع المقترح...">${esc(RQ.notes)}</textarea></div>
       <button class="btn gold" data-a="rqSave" ${RQ.busy ? 'disabled' : ''}>${ic('check')} ${RQ.busy ? 'جارٍ الإرسال...' : 'إرسال الطلب للمنسق'}</button>
       <div style="height:2rem"></div>
     </div>`;
 }
 function rqRead() {
   if (!RQ || !$('#rqEnt', RQ.el)) return;
-  RQ.assignee = $('#rqA', RQ.el).value; RQ.entity = $('#rqEnt', RQ.el).value; RQ.title = $('#rqTitle', RQ.el).value;
-  RQ.episode = $('#rqEpi', RQ.el).value; RQ.guest = $('#rqGuest', RQ.el).value; RQ.phone = $('#rqPhone', RQ.el).value; RQ.notes = $('#rqNotes', RQ.el).value;
+  RQ.assignee = $('#rqA', RQ.el).value; deptRead(RQ, 'rq', RQ.el); RQ.notes = $('#rqNotes', RQ.el).value;
 }
 async function rqSave() {
   rqRead();
   if (!RQ.assignee) return toast('اختر المنسق المكلّف بالحجز', null, true);
-  if (!RQ.entity.trim()) return toast('حدد الجهة المستفيدة', null, true);
+  const de = deptCheck(RQ);
+  if (de) return toast(de, null, true);
   RQ.busy = true; renderReqForm();
   try {
     const id = await API.rpc('create_request', {
@@ -585,8 +674,9 @@ async function rqSave() {
       p_guest_name: RQ.guest.trim() || null, p_guest_phone: RQ.phone.trim() || null, p_notes: RQ.notes.trim() || null,
     });
     const who = App.people.find((p) => p.id === RQ.assignee)?.full_name || 'المنسق';
+    DRAFT.del('rq');
     popPage(); loadTasks(true);
-    if (await dialog({ title: 'وصل الطلب لـ ' + who + ' ✓', text: 'بدك تبعت سكربت الحلقة (Word) للبوت هلق؟ بيوصل للمنسق مع الطلب.', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendReqViaBot(id);
+    if (await dialog({ title: 'وصل الطلب إلى ' + who + ' ✓', text: 'هل تريد إرسال سكربت الحلقة (Word) إلى البوت الآن؟ سيصل إلى المنسق مع الطلب.', ok: 'إرسال الآن', cancel: 'لاحقاً' })) sendReqViaBot(id);
   } catch (err) {
     if (RQ) { RQ.busy = false; renderReqForm(); }
     toast(errText(err), null, true);
@@ -595,7 +685,7 @@ async function rqSave() {
 async function sendReqViaBot(id) {
   try {
     await API.fn('pending', { request: id });
-    toast('ابعت ملف الوورد بمحادثة البوت الآن');
+    toast('أرسل ملف الوورد في محادثة البوت الآن');
     setTimeout(() => TGA?.close?.(), 900);
   } catch (e) { toast(errText(e), null, true); }
 }
@@ -703,7 +793,7 @@ async function loadSheet(id, quiet) {
   sh.innerHTML = `<div class="handle"></div>
     <div class="dh"><div class="st">${ic('mic')} ${esc(b.studio)}${b.code ? ` <span dir="ltr" style="opacity:.8">#${b.code}</span>` : ''}<span class="pill ${b.state}">${b.stateText}</span></div>
       <div class="ent">${esc(b.title || b.entity)}</div>
-      <div style="opacity:.85">${b.title ? esc(b.entity) + ' • ' : ''}${esc(b.dept)}${b.episode ? ' • ' + esc(b.episode) : ''}</div>
+      <div style="opacity:.85">${esc([b.title ? b.entity : null, deptKind(b.entity) ? null : b.dept, b.episode].filter(Boolean).join(' • '))}</div>
       <div style="margin-top:.4rem">${D.day(b.start)} ${D.dmy(b.start)}</div>
       <div class="tm">من ${D.hm(b.start)} إلى ${D.hm(b.end)}</div></div>
     ${b.isDone ? `<div class="donebox">${ic('done')}<div><b>تم إنجاز المهمة</b><div class="muted">بواسطة ${esc(b.doneBy || '—')}${b.doneAt ? ' • ' + D.dmy(b.doneAt) + ' ' + D.hm(b.doneAt) : ''}</div></div></div>` : ''}
@@ -856,7 +946,7 @@ function openUsers() {
         <div class="fld"><div class="row2"><div><label>الصلاحية</label><select class="inp" id="alRole">${roleOpts('presenter')}</select></div>
           <div><label>مدير النظام</label><select class="inp" id="alAdmin"><option value="0">لا</option><option value="1">نعم</option></select></div></div></div>
         <button class="btn gold" data-a="alAdd">${ic('add')} إضافة للقائمة</button>
-        <p class="muted" style="margin:.2rem .9rem .6rem">بعد الإضافة بيفتح البوت ويكبس «فتح التطبيق»، وبياخد الصلاحية تلقائياً.</p>
+        <p class="muted" style="margin:.2rem .9rem .6rem">بعد الإضافة يفتح الشخص البوت ويضغط «فتح التطبيق»، فتُمنح له الصلاحية تلقائياً.</p>
       </div>
       ${waiting.length ? `<div class="sec">${ic('clock')} بانتظار أول دخول (${waiting.length})</div>` + waiting.map((a) => `<div class="card li" style="border-top:1px solid var(--line)">
         ${ic('person')}<div class="grow1"><div class="v" dir="ltr" style="text-align:right">${a.username.startsWith('id:') ? 'رقم ' + esc(a.username.slice(3)) : '@' + esc(a.username)}</div>
@@ -893,9 +983,9 @@ async function allowAdd() {
   if (!/^(id:\d{5,15}|[a-z0-9_]{4,32})$/.test(u)) return toast('اكتب معرّف تلغرام صحيح (مثل @name) أو رقم الحساب', null, true);
   try {
     await API.req('POST', 'tg_allowlist', { username: u, full_name: $('#alName').value.trim() || null, role: $('#alRole').value, is_admin: $('#alAdmin').value === '1', added_by: App.me.id });
-    toast('تمت الإضافة ✓ — خليه يفتح البوت @Radio_sy_Bot');
+    toast('تمت الإضافة ✓ — اطلب منه فتح البوت @Radio_sy_Bot');
     $('#alUser').value = ''; $('#alName').value = '';
-  } catch (e) { toast(e.code === '23505' ? 'هالمعرّف موجود بالقائمة' : errText(e), null, true); }
+  } catch (e) { toast(e.code === '23505' ? 'هذا المعرّف موجود في القائمة' : errText(e), null, true); }
   App.stack[App.stack.length - 1]?.el._reload?.();
 }
 
@@ -925,34 +1015,39 @@ async function scriptGet(mode) {
 }
 
 // ---------- تعديل بيانات الحجز ----------
+let ED = null;
 function openEdit() {
   const b = App.sheetB; if (!b) return;
   closeSheet();
-  const el = pushPage('', 'slide');
-  el.innerHTML = `<div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>تعديل بيانات الحجز</h1><span class="sp"></span></div>
+  ED = { b, entity: b.entity, title: b.title || '', episode: b.episode || '', guest: b.guestName || '', phone: b.guestPhone || '', notes: b.notes || '', prog: '' };
+  initProg(ED);
+  ED.el = pushPage('', 'slide', () => { ED = null; });
+  renderEdit();
+}
+function renderEdit() {
+  if (!ED) return;
+  const b = ED.b;
+  ED.el.innerHTML = `<div class="bar"><button class="ib" data-a="back">${ic('back')}</button><h1>تعديل بيانات الحجز</h1><span class="sp"></span></div>
     <div class="scroll">
       <div class="card" style="margin-top:.9rem"><div class="li">${ic('cal')}<div class="grow1"><div class="v">${esc(b.studio)}</div>
         <div class="muted">${D.day(b.start)} ${D.dmy(b.start)} • ${D.hm(b.start)} - ${D.hm(b.end)}</div></div></div></div>
-      <div class="fld"><label>لصالح جهة *</label><input class="inp" id="eEnt" value="${esc(b.entity)}"></div>
-      <div class="fld"><label>المادة (اسم البرنامج)</label><input class="inp" id="eTitle" value="${esc(b.title || '')}"></div>
-      <div class="fld"><label>اسم الحلقة</label><input class="inp" id="eEpi" value="${esc(b.episode || '')}"></div>
-      <div class="fld"><div class="row2">
-        <div><label>اسم الضيف</label><input class="inp" id="eGuest" value="${esc(b.guestName || '')}" placeholder="لا يحتاج"></div>
-        <div><label>رقم تواصل الضيف</label><input class="inp" id="ePhone" type="tel" dir="ltr" value="${esc(b.guestPhone || '')}"></div>
-      </div></div>
-      <div class="fld"><label>ملاحظات</label><textarea class="inp" id="eNotes">${esc(b.notes || '')}</textarea></div>
+      ${deptFieldsHtml(ED, 'e', false)}
+      <div class="fld"><label>ملاحظات</label><textarea class="inp" id="eNotes">${esc(ED.notes)}</textarea></div>
       <p class="muted" style="margin:0 .9rem .5rem">لتغيير الموعد أو الاستديو: ألغِ الحجز واحجز من جديد.</p>
       <button class="btn gold" data-a="editSave" data-id="${b.id}">${ic('check')} حفظ التعديلات وإبلاغ المعنيين</button>
       <div style="height:2rem"></div></div>`;
 }
+function edRead() { if (!ED || !$('#eEnt', ED.el)) return; deptRead(ED, 'e', ED.el); ED.notes = $('#eNotes', ED.el).value; }
 async function editSave(id, btn) {
-  const v = (k) => $('#' + k).value.trim();
-  if (!v('eEnt')) return toast('حدد الجهة', null, true);
+  edRead();
+  const de = deptCheck(ED);
+  if (de) return toast(de, null, true);
   btn.disabled = true;
+  const t = (x) => String(x || '').trim() || null;
   try {
     await API.rpc('update_booking_details', {
-      p_booking: id, p_entity: v('eEnt'), p_title: v('eTitle') || null, p_episode: v('eEpi') || null,
-      p_guest_name: v('eGuest') || null, p_guest_phone: v('ePhone') || null, p_notes: v('eNotes') || null,
+      p_booking: id, p_entity: ED.entity, p_title: t(ED.title), p_episode: t(ED.episode),
+      p_guest_name: t(ED.guest), p_guest_phone: t(ED.phone), p_notes: t(ED.notes),
     });
     toast('تم حفظ التعديلات ✓');
     popPage(); refreshViews(); openBooking(id);
@@ -989,7 +1084,7 @@ function renderReport() {
         <div class="t"><div class="rt">${esc(t.title)}</div><div class="muted">${esc(t.sub.split(' — ')[0])}</div></div>
         <button class="ib" data-a="rShift" data-n="1">${ic('next')}</button></div>
       <div class="seg" style="margin-top:.2rem">${[[0, 'الكل'], [1, 'الاستديو 1'], [2, 'الاستديو 2']].map(([v, x]) => `<button class="${R.studio === v ? 'on' : ''}" data-a="rStudio" data-v="${v}">${x}</button>`).join('')}</div>
-      <div class="seg" style="margin-top:.2rem">${[['', 'كل الأقسام'], ['البرامج', 'البرامج'], ['الضيوف', 'الضيوف'], ['الأخبار', 'الأخبار']].map(([v, x]) => `<button class="${R.dept === v ? 'on' : ''}" data-a="rDept" data-v="${v}">${x}</button>`).join('')}</div>
+      <div class="seg" style="margin-top:.2rem">${[['', 'كل الأقسام'], ['البرامج', 'البرامج'], ['الأخبار', 'الأخبار'], ['الإنتاج الصوتي', 'الإنتاج الصوتي'], ['الأناشيد', 'الأناشيد']].map(([v, x]) => `<button class="${R.dept === v ? 'on' : ''}" data-a="rDept" data-v="${v}">${x}</button>`).join('')}</div>
       ${R.loading ? '<div class="prog"></div>' : ''}
       <div class="sums">${sum.map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('')}</div>
       <button class="btn" style="margin-top:.4rem" data-a="rXlsx">${ic('table')} إرسال Excel لمحادثتي</button>
@@ -1061,8 +1156,8 @@ function renderMix() {
         <button class="${MX.how === 'file' ? 'on' : ''}" data-a="mxHow" data-v="file">${ic('upload')} إرسال الملف عبر البوت</button>
         <button class="${MX.how === 'usb' ? 'on' : ''}" data-a="mxHow" data-v="usb">💾 على فلاشة</button></div>
       ${MX.how === 'file'
-        ? `<p style="margin:.7rem .9rem;line-height:1.8">اكبس الزر تحت، وبيفتحلك البوت لتبعت الملف الصوتي (أي حجم، حتى WAV الطويل).<br>الملف بيوصل للناشر مباشرة، وبيتعلّم «المكساج جاهز» تلقائياً.<br><span class="muted">فيك تكتب ملاحظة للناشر مع الملف بالبوت.</span></p>`
-        : `<p style="margin:.7rem .9rem">رح يوصل الناشر إشعار إنو المادة جاهزة وتُستلم منك على فلاشة.</p>
+        ? `<p style="margin:.7rem .9rem;line-height:1.8">اضغط الزر أدناه ليُفتح البوت وترسل الملف الصوتي (بأي حجم، حتى ملفات WAV الطويلة).<br>يصل الملف إلى الناشر مباشرة، ويُعلَّم «المكساج جاهز» تلقائياً.<br><span class="muted">يمكنك كتابة ملاحظة للناشر مع الملف في البوت.</span></p>`
+        : `<p style="margin:.7rem .9rem">سيصل إلى الناشر إشعار بأن المادة جاهزة وتُستلم منك على ذاكرة خارجية (فلاشة).</p>
       <div class="fld" style="margin-top:.6rem"><label>ملاحظة للناشر (اختياري)</label><textarea class="inp" id="mxNote" placeholder="مثال: المدة 28 دقيقة، النسخة النهائية بعد التعديل">${esc(MX.note)}</textarea></div>`}
       ${MX.busy && MX.pct ? `<div class="pbar"><i style="width:${Math.round(MX.pct * 100)}%"></i><span>${Math.round(MX.pct * 100)}%</span></div>` : ''}
       <button class="btn gold" data-a="mxSave" ${MX.busy ? 'disabled' : ''}>${ic(MX.how === 'file' ? 'upload' : 'check')} ${MX.busy ? 'لحظة...' : MX.how === 'file' ? 'فتح البوت لإرسال الملف' : 'المادة جاهزة — أبلغ الناشر'}</button>
@@ -1085,7 +1180,7 @@ async function mixSave() {
     }
     const old = await API.rpc('mark_mix_ready', { p_booking: b.id, p_path: path, p_name: name, p_size: size, p_note: MX.note.trim() || null });
     if (old) API.deleteMedia(old);
-    toast('تم إبلاغ الناشر إنو المادة جاهزة ✓');
+    toast('تم إبلاغ الناشر بأن المادة جاهزة ✓');
     popPage(); refreshViews(); openBooking(b.id);
   } catch (e) {
     if (MX) { MX.busy = false; MX.pct = 0; renderMix(); }
@@ -1096,7 +1191,7 @@ async function markReceived() {
   const b = App.sheetB; if (!b) return;
   const ok = await dialog({
     title: 'تم استلام المادة',
-    text: b.audioPath ? 'تأكد إنك نزّلت الملف الصوتي. بعد التأكيد رح ينحذف من السيرفر لتوفير المساحة.' : 'تأكيد استلام المادة من الكونترول (على فلاشة)؟',
+    text: b.audioPath ? 'تأكد من تنزيل الملف الصوتي. بعد التأكيد سيُحذف من الخادم لتوفير المساحة.' : 'تأكيد استلام المادة من الكونترول (على فلاشة)؟',
     ok: 'تأكيد الاستلام',
   });
   if (!ok) return;
@@ -1144,20 +1239,20 @@ function renderPublish(el) {
 async function sendViaBot(bookingId, kind) {
   try {
     await API.fn('pending', { booking: bookingId, kind });
-    toast(kind === 'script' ? 'ابعت ملف الوورد بمحادثة البوت الآن' : 'ابعت الملف الصوتي بمحادثة البوت الآن');
+    toast(kind === 'script' ? 'أرسل ملف الوورد في محادثة البوت الآن' : 'أرسل الملف الصوتي في محادثة البوت الآن');
     setTimeout(() => TGA?.close?.(), 900);
   } catch (e) { toast(errText(e), null, true); }
 }
 async function sendToChat(kind, btn) {
   const b = App.sheetB; if (!b) return;
   if (btn) btn.disabled = true;
-  try { await API.fn('send_file', { booking: b.id, kind }); toast('وصلك الملف بمحادثة البوت ✓'); TGA?.HapticFeedback?.notificationOccurred?.('success'); }
+  try { await API.fn('send_file', { booking: b.id, kind }); toast('وصلك الملف في محادثة البوت ✓'); TGA?.HapticFeedback?.notificationOccurred?.('success'); }
   catch (e) { toast(errText(e), null, true); }
   if (btn) btn.disabled = false;
 }
 async function sendReport(blob, name, mime, caption) {
-  toast('جارٍ الإرسال لمحادثتك...');
-  try { await API.fn('report', { name, mime, caption, b64: await blobToB64(blob) }); toast('وصل التقرير بمحادثة البوت ✓'); }
+  toast('جارٍ الإرسال إلى محادثتك...');
+  try { await API.fn('report', { name, mime, caption, b64: await blobToB64(blob) }); toast('وصل التقرير إلى محادثة البوت ✓'); }
   catch (e) { toast(errText(e), null, true); }
 }
 async function standaloneReport(html) {
@@ -1194,8 +1289,16 @@ const ACTIONS = {
     openForm(new Date(day.getFullYear(), day.getMonth(), day.getDate(), h), App.week.studio);
   },
   back: () => popPage(),
-  fStudio: (d) => { fRead(); F.studio = +d.v; renderForm(); },
-  fPres: (d) => { fRead(); F.pres.has(d.id) ? F.pres.delete(d.id) : F.pres.add(d.id); renderForm(); },
+  fStudio: (d) => { fRead(); F.studio = +d.v; renderForm(); draftSave(); },
+  fPres: (d) => { fRead(); F.pres.has(d.id) ? F.pres.delete(d.id) : F.pres.add(d.id); renderForm(); draftSave(); },
+  fClear: () => {
+    DRAFT.del(F.key);
+    const keep = { studio: F.studio, date: F.date, fh: F.fh, fm: F.fm, th: F.th, tm: F.tm, req: F.req, el: F.el, key: F.key };
+    Object.assign(F, { control: isCC() ? App.me.id : '', pres: new Set(), entity: '', title: '', notes: '', episode: '', guest: '', phone: '', prog: '', restored: false }, keep);
+    if (F.req) { Object.assign(F, { entity: F.req.entity || '', title: F.req.title || '', episode: F.req.episode || '', guest: F.req.guestName || '', phone: F.req.guestPhone || '', notes: F.req.notes || '' }); initProg(F); }
+    renderForm();
+  },
+  rqClear: () => { DRAFT.del('rq'); Object.assign(RQ, { assignee: '', entity: '', title: '', episode: '', guest: '', phone: '', notes: '', prog: '', restored: false }); renderReqForm(); },
   fSave: () => fSave(),
   open: (d) => openBooking(d.id),
   closeSheet: () => closeSheet(),
@@ -1233,7 +1336,7 @@ const ACTIONS = {
   users: () => openUsers(),
   alAdd: () => allowAdd(),
   alDel: async (d) => {
-    if (!(await dialog({ title: 'حذف من القائمة', text: `حذف @${d.u}؟ ما رح يقدر يدخل.`, ok: 'حذف' }))) return;
+    if (!(await dialog({ title: 'حذف من القائمة', text: `حذف @${d.u}؟ لن يتمكن من الدخول.`, ok: 'حذف' }))) return;
     try { await API.req('DELETE', `tg_allowlist?username=eq.${encodeURIComponent(d.u)}`); } catch (e) { toast(errText(e), null, true); }
     App.stack[App.stack.length - 1]?.el._reload?.();
   },
@@ -1265,12 +1368,12 @@ const ACTIONS = {
   rqBot: () => App.sheetR && sendReqViaBot(App.sheetR.id),
   rqSend: async (d, el) => {
     const r = App.sheetR; if (!r) return; el.disabled = true;
-    try { await API.fn('send_file', { request: r.id }); toast('وصلك الملف بمحادثة البوت ✓'); } catch (e) { toast(errText(e), null, true); }
+    try { await API.fn('send_file', { request: r.id }); toast('وصلك الملف في محادثة البوت ✓'); } catch (e) { toast(errText(e), null, true); }
     el.disabled = false;
   },
   rqCancel: async () => {
     const r = App.sheetR; if (!r) return;
-    if (!(await dialog({ title: 'إلغاء الطلب', text: 'بدك تلغي طلب الحجز؟ بيوصل إشعار للمنسق المكلّف.', ok: 'إلغاء الطلب', cancel: 'تراجع' }))) return;
+    if (!(await dialog({ title: 'إلغاء الطلب', text: 'هل تريد إلغاء طلب الحجز؟ سيصل إشعار إلى المنسق المكلّف.', ok: 'إلغاء الطلب', cancel: 'تراجع' }))) return;
     try { await API.rpc('cancel_request', { p_request: r.id }); toast('تم إلغاء الطلب'); closeSheet(); loadTasks(true); } catch (e) { toast(errText(e), null, true); }
   },
   rqReassign: () => rqReassign(),
@@ -1297,7 +1400,7 @@ const ACTIONS = {
     const t = rTitles();
     const html = await standaloneReport(buildReportHtml(t.title, t.sub, rList(), t.footer));
     sendReport(new Blob([html], { type: 'text/html' }), t.file + ' (للطباعة).html', 'text/html',
-      'افتح الملف واختار «طباعة» أو «حفظ كـ PDF» — ' + t.title);
+      'افتح الملف واختر «طباعة» أو «حفظ بصيغة PDF» — ' + t.title);
   },
 };
 
@@ -1307,12 +1410,17 @@ document.addEventListener('click', (e) => {
   const f = ACTIONS[el.dataset.a];
   if (f) f(el.dataset, el);
 });
+document.addEventListener('input', (e) => { if (e.target.closest('.page')) draftSave(); });
 document.addEventListener('change', (e) => {
-  if (F && F.el.contains(e.target) && ['fDate', 'fFh', 'fFm', 'fTh', 'fTm'].includes(e.target.id)) { fRead(); renderForm(); }
+  const id = e.target.id;
+  if (F && F.el.contains(e.target) && ['fDate', 'fFh', 'fFm', 'fTh', 'fTm', 'fEnt', 'fProg'].includes(id)) { fRead(); renderForm(); }
+  if (RQ && RQ.el.contains(e.target) && ['rqEnt', 'rqProg'].includes(id)) { rqRead(); renderReqForm(); }
+  if (ED && ED.el.contains(e.target) && ['eEnt', 'eProg'].includes(id)) { edRead(); renderEdit(); }
+  if (e.target.closest('.page')) draftSave();
   if (e.target.id === 'fFile' && F) { const f = e.target.files[0]; if (checkWord(f)) { fRead(); F.file = f; renderForm(); } }
   if (e.target.id === 'mxFile' && MX) {
     const f = e.target.files[0];
-    if (f && f.size > 50 * 1024 * 1024) toast('الملف أكبر من 50 ميغا — سلّمه على فلاشة', null, true);
+    if (f && f.size > 50 * 1024 * 1024) toast('الملف أكبر من 50 ميغابايت — سلّمه على ذاكرة خارجية (فلاشة)', null, true);
     else if (f) { MX.file = f; renderMix(); }
   }
   if (e.target.id === 'scFile') { const f = e.target.files[0]; e.target.value = ''; scriptUpload(f); }

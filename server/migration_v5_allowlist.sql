@@ -30,7 +30,7 @@ create or replace function public.admin_set_admin(p_user uuid, p_admin boolean)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.i_am_admin() then raise exception 'هذه العملية للمدير فقط' using errcode = '42501'; end if;
-  if p_user = auth.uid() then raise exception 'ما بتقدر تغيّر صلاحية المدير لحسابك'; end if;
+  if p_user = auth.uid() then raise exception 'لا يمكنك تغيير صلاحية المدير لحسابك'; end if;
   update public.profiles set is_admin = p_admin where id = p_user;
 end $$;
 grant execute on function public.admin_set_admin(uuid, boolean) to authenticated;
